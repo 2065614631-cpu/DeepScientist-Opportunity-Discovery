@@ -1,0 +1,90 @@
+# Experimental opportunity-discovery pipeline
+
+This branch adds one integrated research opportunity workflow to the existing DeepScientist Web UI:
+
+`profile -> arXiv monitor -> opportunity analysis (direction/sample) -> deep literature & feasibility assessment -> final recommendation -> user decision -> next cycle`
+
+The feature is experimental. It lives beside quests rather than turning every opportunity into a full DeepScientist quest automatically. Data is kept in `$DEEPSCIENTIST_HOME/opportunity/` and no model keys are stored by the feature: analysis uses the local Codex CLI login already owned by DeepScientist.
+
+## UI and API
+
+Open `/opportunity` from the landing page navigation ("机会发现" / "Discover"). The page has tabs for the profile, monitored papers, opportunity leads and final recommendations. It also shows the current cycle stage and supports:
+
+- saving the profile, lab capabilities, constraints, sources, thresholds and loop interval;
+- running one cycle now;
+- starting/stopping the persistent automatic loop;
+- accepting, watching or rejecting an assessed lead.
+
+The API is deliberately small:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/opportunity` | Full UI snapshot |
+| PUT | `/api/opportunity/profile` | Validate and save profile + loop settings |
+| POST | `/api/opportunity/run` | Request one cycle |
+| POST | `/api/opportunity/loop/start` | Enable the automatic loop |
+| POST | `/api/opportunity/loop/stop` | Disable scheduling; a running cycle may finish |
+| POST | `/api/opportunity/leads/{lead_id}/decision` | Save a user decision |
+
+## Code layout
+
+- `src/deepscientist/opportunity/profile.py` — editable research profile and validation.
+- `src/deepscientist/opportunity/store.py` — atomic JSON files under `opportunity/`.
+- `src/deepscientist/opportunity/arxiv.py` — polite recent-page enumeration and abstract-page metadata fetching.
+- `src/deepscientist/opportunity/scoring.py` — confidence-calibrated paper score and recommendation score.
+- `src/deepscientist/opportunity/ai.py` — read-only Codex structured-output adapter.
+- `src/deepscientist/opportunity/prompts.py` — schemas and prompts for screening, scoring, opportunities and deep assessment.
+- `src/deepscientist/opportunity/pipeline.py` — monitor, opportunity, deep-scout and recommendation stages.
+- `src/deepscientist/opportunity/service.py` — daemon-owned persistent loop, scheduling, snapshots and decisions.
+- `src/deepscientist/daemon/api/router.py`, `handlers.py`, `app.py` — the narrow API/lifecycle integration.
+- `src/ui/src/pages/OpportunityPage.tsx` and `src/ui/src/lib/api/opportunity.ts` — the new page and its client.
+- `tests/test_opportunity.py` — scoring, profile, parser and store tests.
+
+## Monitor and scoring contract
+
+Monitoring enumerates only configured `/list/<category>/recent` pages. It verifies listing totals and page counts; an incomplete listing raises instead of silently advancing the cursor. Canonical arXiv abstract pages are then fetched only for entries discovered on those listings. New or changed versions go through two Codex stages:
+
+1. screening into `experimental`, `theoretical`, `computational`, `review` or `uncertain`;
+2. structured scoring for experimental candidates (or all candidates when `experimental_only` is off).
+
+The default profile uses the three condensed-matter recent pages from the academic-assistant example. The `experimental` gate requires actual measurements on a physical sample or device. Paper scores use the v2 weights (relevance 40%, confidence-adjusted quality 45%, actionability 15%), with abstract-only evidence at 0.6 confidence and a 60 quality prior. Scores are preliminary evidence, not a reading of the full paper.
+
+## Opportunity and recommendation
+
+Opportunity analysis receives the recent eligible paper pool, profile/lab context and previous decisions. It produces concrete `direction` or `sample` leads with supporting arXiv IDs, provisional scores, risks and suggested measurements.
+
+Deep scouting uses Codex web search to assess literature overlap, novelty, feasibility, sample requirements, risks and a proposed real experiment. Source URLs are stored with the assessment. The final 1–5 score is transparent: feasibility 30%, novelty 25%, impact 25%, fit 20%. Leads are filtered to `recommended`, `watch` or `not_recommended`, always marked as preliminary until reviewed by a human. User decisions are persisted and shown in later cycles.
+
+## Persistent loop
+
+`OpportunityService` owns one daemon thread. Its next run time, current stage, last error and cycle count are persisted in `opportunity/state.json`. Re-enabling or restarting resumes the saved schedule; an interrupted in-flight cycle is detected and marked for retry. Cycles are single-flight. Manual runs are queued to the same thread, so a UI click cannot start overlapping AI work.
+
+## Running from this checkout
+
+```bash
+cd ~/deepscientist-dev
+npm --prefix src/ui install
+npm --prefix src/ui run build
+
+export PYTHONPATH="$HOME/deepscientist-dev/src"
+export DEEPSCIENTIST_REPO_ROOT="$HOME/deepscientist-dev"
+"$HOME/DeepScientist/runtime/python-env/bin/python" -m deepscientist.cli \
+  --home "$HOME/DeepScientist" daemon --host 0.0.0.0 --port 20999 --auth false
+```
+
+The daemon needs the same proxy environment and Codex login it normally uses. If Codex is not on `PATH`, set `DEEPSCIENTIST_OPPORTUNITY_CODEX` to its executable. Build the UI before starting the daemon so it serves the new bundle.
+
+Tests:
+
+```bash
+PYTHONPATH="$HOME/deepscientist-dev/src" \
+"$HOME/DeepScientist/runtime/python-env/bin/python" -m pytest -q tests/test_opportunity.py
+```
+
+## Known limits
+
+- This is a prototype, not a peer-reviewed novelty service. Deep-scout sources and conclusions need human checking.
+- Monitor evidence is abstract-only; full text, figure checks and independent sample availability are not automated.
+- The monitor uses recent pages, not every arXiv category or arbitrary searches. New sources can be added in the profile but must be arXiv recent listing URLs.
+- Accepting a lead currently records a decision; it does not automatically create a new quest or start an experiment.
+- Model cost, latency and availability follow the configured Codex account. A failed stage keeps earlier state and is retried on a later cycle.

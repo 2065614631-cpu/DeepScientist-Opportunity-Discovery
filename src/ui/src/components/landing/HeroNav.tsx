@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { BookOpen, GraduationCap, Languages, Settings2, Sparkles } from 'lucide-react'
+import { BookOpen, GraduationCap, Languages, Settings2, Sparkles, Telescope } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { SystemUpdateButton } from '@/components/system-update/SystemUpdateButton'
 import { BRAND_LOGO_SMALL_SRC } from '@/lib/constants/assets'
@@ -83,6 +83,17 @@ export default function HeroNav(props: {
             data-onboarding-id="landing-mobile-replay-tutorial"
           >
             <GraduationCap className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-9 w-9 rounded-full border-black/10 bg-white/60 px-0 text-[#2D2A26] hover:bg-white/90 sm:w-auto sm:px-3"
+            asChild
+          >
+            <Link href="/opportunity" aria-label={locale === 'zh' ? '机会发现' : 'Opportunity discovery'}>
+              <Telescope className="h-4 w-4 sm:mr-2" />
+              <span className="hidden sm:inline">{locale === 'zh' ? '机会发现' : 'Discover'}</span>
+            </Link>
           </Button>
           <Button
             variant="outline"

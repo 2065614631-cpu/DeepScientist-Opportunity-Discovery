@@ -11,6 +11,7 @@ import { WebDebugProvider } from '@/lib/debug/useWebDebug'
 import { I18nProvider, useI18n } from '@/lib/i18n'
 import { LandingPage } from '@/pages/LandingPage'
 import { ProjectWorkspacePage } from '@/pages/ProjectWorkspacePage'
+import { OpportunityPage } from '@/pages/OpportunityPage'
 
 function normalizeSettingsSectionName(value?: string): SettingsSectionName | null {
   if (value === 'summary') {
@@ -190,6 +191,7 @@ function AppRoutes() {
       <RouteEffectListener />
       <Routes>
         <Route path="/" element={<LandingPage />} />
+        <Route path="/opportunity" element={<OpportunityPage />} />
         <Route path="/projects" element={<LandingDialogRedirect dialog="quests" />} />
         <Route path="/projects/new/auto" element={<LandingDialogRedirect dialog="autonomous" />} />
         <Route path="/projects/new/copilot" element={<LandingDialogRedirect dialog="copilot" />} />

@@ -139,6 +139,7 @@ def gitignore() -> str:
             ".ds/*.sock",
             ".ds/*.tmp",
             ".ds/worktrees/",
+            ".ds/codex-home/",
             "tmp/",
             "__pycache__/",
             ".pytest_cache/",

@@ -64,6 +64,7 @@ from ..config.models import SYSTEM_CONNECTOR_NAMES
 from ..diagnostics import FailureDiagnosis, diagnose_runner_failure
 from ..home import repo_root
 from ..memory import MemoryService
+from ..opportunity import OpportunityService
 from ..network import urlopen_with_proxy as urlopen
 from ..latex_runtime import QuestLatexService
 from ..connector.lingzhu_support import (
@@ -224,6 +225,7 @@ class DaemonApp:
             sync_existing_quests_enabled=bool(skill_config.get("sync_quest_on_open", True)),
         )
         self.logger = JsonlLogger(home / "logs", level=config.get("logging", {}).get("level", "info"))
+        self.opportunity_service = OpportunityService(self.home, logger=self.logger)
         self.admin_task_service = AdminTaskService(
             home,
             repo_root=self.repo_root,
@@ -4673,6 +4675,7 @@ class DaemonApp:
                 interrupted_quests.append(quest_id)
         self._shutdown_requested.set()
         self._stop_background_connectors()
+        self.opportunity_service.stop()
         self._stop_terminal_attach_server()
         self.admin_service.system_monitor.stop()
         self.bash_exec_service.shutdown()
@@ -8796,7 +8799,7 @@ class DaemonApp:
                         "repair_create",
                         "repair_close",
                         "hardware_update",
-                    } or route_name in {"document_open", "document_asset_upload", "quest_file_create_folder", "quest_file_upload", "quest_file_rename", "quest_file_move", "quest_file_delete", "chat_upload_create", "chat_upload_delete", "chat", "command", "quest_control", "quest_message_read_now", "quest_message_withdraw", "config_save", "quest_create", "quest_baseline_binding", "run_create", "qq_inbound", "connector_inbound", "docs_open", "bash_stop", "quest_settings", "quest_bindings", "quest_delete", "quest_layout_update", "terminal_session_ensure", "terminal_attach", "terminal_input", "stage_view", "latex_init", "latex_compile", "system_update_action", "weixin_login_qr_start", "weixin_login_qr_wait", "arxiv_import", "annotation_create", "auth_login", "auth_rotate"}:
+                    } or route_name in {"document_open", "document_asset_upload", "quest_file_create_folder", "quest_file_upload", "quest_file_rename", "quest_file_move", "quest_file_delete", "chat_upload_create", "chat_upload_delete", "chat", "command", "quest_control", "quest_message_read_now", "quest_message_withdraw", "config_save", "quest_create", "quest_baseline_binding", "run_create", "qq_inbound", "connector_inbound", "docs_open", "bash_stop", "quest_settings", "quest_bindings", "quest_delete", "quest_layout_update", "terminal_session_ensure", "terminal_attach", "terminal_input", "stage_view", "latex_init", "latex_compile", "system_update_action", "weixin_login_qr_start", "weixin_login_qr_wait", "arxiv_import", "annotation_create", "auth_login", "auth_rotate", "opportunity_run", "opportunity_loop_start", "opportunity_loop_stop", "opportunity_lead_decision"}:
                         payload = result(**params, body=body)
                     elif route_name == "config_validate":
                         payload = result(body)
@@ -8859,6 +8862,7 @@ class DaemonApp:
         self.admin_service.metrics_collector.start()
         self._start_terminal_attach_server(host, port)
         self._start_background_connectors()
+        self.opportunity_service.start()
         self._resume_reconciled_quests()
         print(f"DeepScientist daemon listening on http://{host}:{port}")
         if self.browser_auth_enabled and self.browser_auth_token:
@@ -8877,6 +8881,7 @@ class DaemonApp:
             raise
         finally:
             self._stop_background_connectors()
+            self.opportunity_service.stop()
             self._stop_terminal_attach_server()
             self.admin_service.metrics_collector.stop()
             self.admin_service.system_monitor.stop()

@@ -2762,6 +2762,32 @@ npm --prefix src/ui run build</pre>
                 return stripped.lstrip("#").strip() or path.stem.replace("_", " ")
         return path.stem.replace("_", " ").replace("-", " ")
 
+    # Opportunity pipeline ------------------------------------------------
+    def opportunity_snapshot(self) -> dict:
+        return self.app.opportunity_service.snapshot()
+
+    def opportunity_profile(self, body: dict) -> dict | tuple[int, dict]:
+        try:
+            profile = self.app.opportunity_service.save_profile(body)
+        except ValueError as exc:
+            return self.error(str(exc))
+        return {"ok": True, "profile": profile}
+
+    def opportunity_run(self, body: dict | None = None) -> dict:
+        return self.app.opportunity_service.request_cycle()
+
+    def opportunity_loop_start(self, body: dict | None = None) -> dict:
+        return self.app.opportunity_service.start_loop()
+
+    def opportunity_loop_stop(self, body: dict | None = None) -> dict:
+        return self.app.opportunity_service.stop_loop()
+
+    def opportunity_lead_decision(self, lead_id: str, body: dict) -> dict | tuple[int, dict]:
+        try:
+            return self.app.opportunity_service.decide_lead(lead_id, body)
+        except ValueError as exc:
+            return self.error(str(exc))
+
     @staticmethod
     def error(message: str, code: int = 400) -> tuple[int, dict]:
         return code, {"ok": False, "message": message}
