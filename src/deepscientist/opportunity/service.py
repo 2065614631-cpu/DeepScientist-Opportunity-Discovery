@@ -348,7 +348,7 @@ class OpportunityService:
             papers.values(),
             key=lambda item: (score(item), str(item.get("listed_at") or ""), str(item.get("arxiv_id") or "")),
             reverse=True,
-        )[:60]:
+        ):
             paper_views.append(
                 {
                     key: paper.get(key)

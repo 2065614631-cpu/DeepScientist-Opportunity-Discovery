@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Activity,
@@ -48,6 +48,10 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'leads', label: '机会分析' },
   { key: 'recommendations', label: '最终推荐' },
 ]
+
+const MONITOR_PAGE_SIZE = 10
+const LEAD_PAGE_SIZE = 6
+const RECOMMENDATION_PAGE_SIZE = 5
 
 const STEPS = [
   { key: 'profile', label: '画像' },
@@ -168,6 +172,43 @@ function SectionHeading({
         {description ? <p className="mt-1 max-w-3xl text-xs leading-5 text-muted-foreground">{description}</p> : null}
       </div>
       {action}
+    </div>
+  )
+}
+
+function Pager({
+  page,
+  pageCount,
+  total,
+  onPageChange,
+}: {
+  page: number
+  pageCount: number
+  total: number
+  onPageChange: (page: number) => void
+}) {
+  if (pageCount <= 1) return null
+  return (
+    <div className="flex shrink-0 items-center gap-2 text-[11px] text-muted-foreground">
+      <Button
+        variant="outline"
+        size="sm"
+        className="h-7 rounded-full px-3 text-[11px]"
+        disabled={page <= 1}
+        onClick={() => onPageChange(page - 1)}
+      >
+        上一页
+      </Button>
+      <span className="whitespace-nowrap">第 {page} / {pageCount} 页 · 共 {total} 条</span>
+      <Button
+        variant="outline"
+        size="sm"
+        className="h-7 rounded-full px-3 text-[11px]"
+        disabled={page >= pageCount}
+        onClick={() => onPageChange(page + 1)}
+      >
+        下一页
+      </Button>
     </div>
   )
 }
@@ -540,6 +581,10 @@ export function OpportunityPage() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
   const [loading, setLoading] = useState(true)
+  const [paperPage, setPaperPage] = useState(1)
+  const [leadPage, setLeadPage] = useState(1)
+  const [recommendationPage, setRecommendationPage] = useState(1)
+  const pageScrollRef = useRef<HTMLDivElement>(null)
 
   const refresh = useCallback(async () => {
     try {
@@ -632,11 +677,38 @@ export function OpportunityPage() {
     }
   }
 
+  const changePage = (setter: (page: number) => void) => (page: number) => {
+    setter(page)
+    pageScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
   const leadById = useMemo(() => {
     const result = new Map<string, OpportunityLead>()
     for (const lead of snapshot?.leads ?? []) result.set(lead.id, lead)
     return result
   }, [snapshot?.leads])
+
+  const paperPageCount = Math.max(1, Math.ceil((snapshot?.papers.length ?? 0) / MONITOR_PAGE_SIZE))
+  const safePaperPage = Math.min(paperPage, paperPageCount)
+  const pagedPapers = (snapshot?.papers ?? []).slice(
+    (safePaperPage - 1) * MONITOR_PAGE_SIZE,
+    safePaperPage * MONITOR_PAGE_SIZE
+  )
+  const leadPageCount = Math.max(1, Math.ceil((snapshot?.leads.length ?? 0) / LEAD_PAGE_SIZE))
+  const safeLeadPage = Math.min(leadPage, leadPageCount)
+  const pagedLeads = (snapshot?.leads ?? []).slice(
+    (safeLeadPage - 1) * LEAD_PAGE_SIZE,
+    safeLeadPage * LEAD_PAGE_SIZE
+  )
+  const recommendationPageCount = Math.max(
+    1,
+    Math.ceil((snapshot?.recommendations.length ?? 0) / RECOMMENDATION_PAGE_SIZE)
+  )
+  const safeRecommendationPage = Math.min(recommendationPage, recommendationPageCount)
+  const pagedRecommendations = (snapshot?.recommendations ?? []).slice(
+    (safeRecommendationPage - 1) * RECOMMENDATION_PAGE_SIZE,
+    safeRecommendationPage * RECOMMENDATION_PAGE_SIZE
+  )
 
   if (!snapshot && loading) {
     return (
@@ -678,8 +750,8 @@ export function OpportunityPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <header className="border-b border-border bg-background/95">
+    <div ref={pageScrollRef} className="h-screen overflow-y-auto overscroll-contain bg-background text-foreground">
+      <header className="sticky top-0 z-20 border-b border-border bg-background/95">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-4 sm:px-6">
           <Button variant="ghost" size="sm" asChild className="h-8 rounded-full px-2 text-muted-foreground">
             <Link to="/">
@@ -814,7 +886,12 @@ export function OpportunityPage() {
             <button
               key={item.key}
               type="button"
-              onClick={() => setTab(item.key)}
+              onClick={() => {
+                setTab(item.key)
+                if (item.key === 'monitor') setPaperPage(1)
+                if (item.key === 'leads') setLeadPage(1)
+                if (item.key === 'recommendations') setRecommendationPage(1)
+              }}
               className={cn(
                 'flex shrink-0 items-center gap-1 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
                 tab === item.key ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
@@ -1011,10 +1088,16 @@ export function OpportunityPage() {
             <SectionHeading
               title={`论文监测（${snapshot.counts.papers}）`}
               description={`窗口内发现并已进入本地库的论文。最近列表发现：${formatTime(snapshot.monitor.last_attempt_at)}；等待元数据重试：${snapshot.monitor.pending_entries} 篇。`}
+              action={<Pager page={safePaperPage} pageCount={paperPageCount} total={snapshot.papers.length} onPageChange={changePage(setPaperPage)} />}
             />
-            {snapshot.papers.length ? snapshot.papers.map((paper) => <PaperCard key={paper.arxiv_id} paper={paper} />) : (
+            {snapshot.papers.length ? pagedPapers.map((paper) => <PaperCard key={paper.arxiv_id} paper={paper} />) : (
               <Card><CardContent className="p-6 text-sm text-muted-foreground">还没有论文。点击“立即运行一轮”开始监测。</CardContent></Card>
             )}
+            {snapshot.papers.length ? (
+              <div className="flex justify-end pt-1">
+                <Pager page={safePaperPage} pageCount={paperPageCount} total={snapshot.papers.length} onPageChange={changePage(setPaperPage)} />
+              </div>
+            ) : null}
           </div>
         ) : null}
 
@@ -1023,10 +1106,16 @@ export function OpportunityPage() {
             <SectionHeading
               title={`机会分析（${snapshot.counts.leads}）`}
               description="这一层从通过实验门槛的近期论文里提炼方向和样品候选。初步评分与新颖性判断都是 provisional；只有经过深度调研的 lead 才会进入最终推荐。"
+              action={<Pager page={safeLeadPage} pageCount={leadPageCount} total={snapshot.leads.length} onPageChange={changePage(setLeadPage)} />}
             />
-            {snapshot.leads.length ? snapshot.leads.map((lead) => <LeadCard key={lead.id} lead={lead} />) : (
+            {snapshot.leads.length ? pagedLeads.map((lead) => <LeadCard key={lead.id} lead={lead} />) : (
               <Card><CardContent className="p-6 text-sm text-muted-foreground">还没有机会线索。先运行一轮监测与机会分析。</CardContent></Card>
             )}
+            {snapshot.leads.length ? (
+              <div className="flex justify-end pt-1">
+                <Pager page={safeLeadPage} pageCount={leadPageCount} total={snapshot.leads.length} onPageChange={changePage(setLeadPage)} />
+              </div>
+            ) : null}
           </div>
         ) : null}
 
@@ -1035,8 +1124,9 @@ export function OpportunityPage() {
             <SectionHeading
               title={`最终推荐（${snapshot.recommendations.length}）`}
               description="综合可行性、创新性、影响与画像契合度后的初步排序。推荐不等于已经验证；请根据实验室实际能力阅读依据后决定。"
+              action={<Pager page={safeRecommendationPage} pageCount={recommendationPageCount} total={snapshot.recommendations.length} onPageChange={changePage(setRecommendationPage)} />}
             />
-            {snapshot.recommendations.length ? snapshot.recommendations.map((recommendation) => (
+            {snapshot.recommendations.length ? pagedRecommendations.map((recommendation) => (
               <RecommendationCard
                 key={recommendation.lead_id}
                 recommendation={recommendation}
@@ -1055,6 +1145,11 @@ export function OpportunityPage() {
                 </CardContent>
               </Card>
             )}
+            {snapshot.recommendations.length ? (
+              <div className="flex justify-end pt-1">
+                <Pager page={safeRecommendationPage} pageCount={recommendationPageCount} total={snapshot.recommendations.length} onPageChange={changePage(setRecommendationPage)} />
+              </div>
+            ) : null}
           </div>
         ) : null}
       </main>
