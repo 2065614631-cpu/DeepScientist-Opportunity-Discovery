@@ -117,6 +117,13 @@ export type OpportunityDecision = {
   decided_at?: string
 }
 
+export type OpportunityResearchQuest = {
+  quest_id: string
+  title?: string
+  created_at?: string
+  auto_started?: boolean
+}
+
 export type OpportunityLead = {
   id: string
   kind: 'direction' | 'sample' | string
@@ -137,6 +144,8 @@ export type OpportunityLead = {
   assessment?: OpportunityAssessment | null
   assessment_error?: string | null
   decision?: OpportunityDecision | null
+  research_quest?: OpportunityResearchQuest | null
+  research_quest_error?: string | null
 }
 
 export type OpportunityRecommendation = {
@@ -224,10 +233,17 @@ export async function stopOpportunityLoop(): Promise<{ ok: boolean }> {
 export async function decideOpportunityLead(
   leadId: string,
   status: 'accepted' | 'rejected' | 'watch'
-): Promise<{ ok: boolean; recommendations: OpportunityRecommendation[] }> {
-  const response = await apiClient.post<{ ok: boolean; recommendations: OpportunityRecommendation[] }>(
-    `/api/opportunity/leads/${encodeURIComponent(leadId)}/decision`,
-    { status }
-  )
+): Promise<{
+  ok: boolean
+  recommendations: OpportunityRecommendation[]
+  quest_id?: string | null
+  quest_error?: string | null
+}> {
+  const response = await apiClient.post<{
+    ok: boolean
+    recommendations: OpportunityRecommendation[]
+    quest_id?: string | null
+    quest_error?: string | null
+  }>(`/api/opportunity/leads/${encodeURIComponent(leadId)}/decision`, { status })
   return response.data
 }

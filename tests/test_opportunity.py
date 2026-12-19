@@ -189,3 +189,70 @@ def test_quest_gitignore_excludes_codex_auth_home() -> None:
     from deepscientist.quest.layout import gitignore
 
     assert ".ds/codex-home/" in gitignore()
+
+
+
+def test_opportunity_quest_payload_contains_brief_and_safety_context() -> None:
+    from deepscientist.opportunity.quest_export import build_opportunity_quest
+
+    lead = {
+        "id": "lead-1",
+        "kind": "direction",
+        "title": "A test direction",
+        "summary": "A possible test.",
+        "why_now": "A recent result.",
+        "supporting_arxiv_ids": ["2612.00001"],
+        "assessment": {
+            "verdict": "watch",
+            "feasibility_score": 3,
+            "novelty_score": 2,
+            "impact_score": 3,
+            "fit_score": 4,
+            "rationale": "Needs verification.",
+            "sources": [{"title": "Test source", "url": "https://arxiv.org/abs/2612.00001"}],
+            "open_questions": ["Can the lab reach this pressure?"],
+        },
+    }
+    payload = build_opportunity_quest(lead, {"research_profile": "A profile", "lab_capabilities": "DAC", "constraints": "Do not overclaim."})
+    assert payload["auto_start"] is True
+    assert payload["source"] == "opportunity"
+    assert payload["startup_contract"]["decision_policy"] == "user_gated"
+    assert "A test direction" in payload["goal"]
+    assert "不是已经验证的科学结论" in payload["goal"]
+    assert "2612.00001" in payload["goal"]
+    assert payload["initial_message"]
+
+
+def test_accepted_lead_creates_quest_once(tmp_path: Path) -> None:
+    from deepscientist.opportunity import OpportunityService
+
+    service = OpportunityService(tmp_path, ai=object())
+    service.store.save_leads(
+        {
+            "lead-x": {
+                "id": "lead-x",
+                "kind": "direction",
+                "title": "A test direction",
+                "summary": "A possible test.",
+                "assessment": {"verdict": "watch", "feasibility_score": 3, "novelty_score": 2, "impact_score": 3, "fit_score": 4},
+            }
+        }
+    )
+    calls: list[str] = []
+
+    def create_quest(lead: dict, profile: dict) -> dict:
+        calls.append(str(lead["id"]))
+        return {"quest_id": "003", "title": "A test quest"}
+
+    service.set_quest_creator(create_quest)
+    result = service.decide_lead("lead-x", {"status": "accepted"})
+    assert result["ok"] is True
+    assert result["quest_id"] == "003"
+    assert calls == ["lead-x"]
+    stored = service.store.load_leads()["lead-x"]
+    assert stored["decision"]["status"] == "accepted"
+    assert stored["research_quest"]["quest_id"] == "003"
+
+    # A second accept must not create a duplicate quest.
+    service.decide_lead("lead-x", {"status": "accepted"})
+    assert calls == ["lead-x"]

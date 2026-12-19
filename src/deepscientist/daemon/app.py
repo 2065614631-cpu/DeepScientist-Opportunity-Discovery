@@ -340,6 +340,7 @@ class DaemonApp:
         else:
             self.browser_auth_token = None
         self.handlers = ApiHandlers(self)
+        self.opportunity_service.set_quest_creator(self.launch_opportunity_quest)
 
     @staticmethod
     def _parse_browser_auth_bool(value: object) -> bool | None:
@@ -1907,6 +1908,24 @@ class DaemonApp:
             reply_to_interaction_id=reply_to_interaction_id,
             client_message_id=client_message_id,
         )
+
+    def launch_opportunity_quest(self, lead: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
+        """Create and start a quest for a human-accepted opportunity lead."""
+        from ..opportunity.quest_export import build_opportunity_quest
+
+        payload = build_opportunity_quest(lead, profile)
+        result = self.handlers.quest_create(payload)
+        if isinstance(result, tuple):
+            _, body = result
+            raise RuntimeError(str(body.get("message") or "Unable to create DeepScientist research task."))
+        if not isinstance(result, dict) or not result.get("ok"):
+            message = result.get("message") if isinstance(result, dict) else "Unable to create DeepScientist research task."
+            raise RuntimeError(str(message or "Unable to create DeepScientist research task."))
+        snapshot = result.get("snapshot") if isinstance(result.get("snapshot"), dict) else {}
+        quest_id = str(snapshot.get("quest_id") or "").strip()
+        if not quest_id:
+            raise RuntimeError("Research task was created without a quest_id.")
+        return snapshot
 
     def create_quest(
         self,

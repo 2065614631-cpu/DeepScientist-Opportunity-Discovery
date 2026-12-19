@@ -24,7 +24,7 @@ The API is deliberately small:
 | POST | `/api/opportunity/run` | Request one cycle |
 | POST | `/api/opportunity/loop/start` | Enable the automatic loop |
 | POST | `/api/opportunity/loop/stop` | Disable scheduling; a running cycle may finish |
-| POST | `/api/opportunity/leads/{lead_id}/decision` | Save a user decision |
+| POST | `/api/opportunity/leads/{lead_id}/decision` | Save a decision; accepting creates and starts a research quest |
 
 ## Code layout
 
@@ -36,6 +36,7 @@ The API is deliberately small:
 - `src/deepscientist/opportunity/prompts.py` — schemas and prompts for screening, scoring, opportunities and deep assessment.
 - `src/deepscientist/opportunity/pipeline.py` — monitor, opportunity, deep-scout and recommendation stages.
 - `src/deepscientist/opportunity/service.py` — daemon-owned persistent loop, scheduling, snapshots and decisions.
+- `src/deepscientist/opportunity/quest_export.py` — accepted-lead to DeepScientist quest brief builder.
 - `src/deepscientist/daemon/api/router.py`, `handlers.py`, `app.py` — the narrow API/lifecycle integration.
 - `src/ui/src/pages/OpportunityPage.tsx` and `src/ui/src/lib/api/opportunity.ts` — the new page and its client.
 - `tests/test_opportunity.py` — scoring, profile, parser and store tests.
@@ -54,6 +55,10 @@ The default profile uses the three condensed-matter recent pages from the academ
 Opportunity analysis receives the recent eligible paper pool, profile/lab context and previous decisions. It produces concrete `direction` or `sample` leads with supporting arXiv IDs, provisional scores, risks and suggested measurements.
 
 Deep scouting uses Codex web search to assess literature overlap, novelty, feasibility, sample requirements, risks and a proposed real experiment. Source URLs are stored with the assessment. The final 1–5 score is transparent: feasibility 30%, novelty 25%, impact 25%, fit 20%. Leads are filtered to `recommended`, `watch` or `not_recommended`, always marked as preliminary until reviewed by a human. User decisions are persisted and shown in later cycles.
+
+### Accepted leads become research quests
+
+`Accept and create research task` is the one decision with a side effect: it creates a normal DeepScientist quest (autonomous workspace, user-gated decisions, 24-hour budget) whose brief contains the lead, supporting papers, deep assessment, sources, profile and cautions, then starts it through the normal quest chat path. The link to `/projects/{quest_id}` appears on the recommendation card. Creating the quest is idempotent: accepting the same lead again returns the existing task instead of making a duplicate. `Watch` and `Reject` only save the decision. If quest creation fails, the accepted decision and the error are kept so the user can retry. Changing the decision later does not stop an already-created quest.
 
 ## Persistent loop
 
@@ -86,5 +91,5 @@ PYTHONPATH="$HOME/deepscientist-dev/src" \
 - This is a prototype, not a peer-reviewed novelty service. Deep-scout sources and conclusions need human checking.
 - Monitor evidence is abstract-only; full text, figure checks and independent sample availability are not automated.
 - The monitor uses recent pages, not every arXiv category or arbitrary searches. New sources can be added in the profile but must be arXiv recent listing URLs.
-- Accepting a lead currently records a decision; it does not automatically create a new quest or start an experiment.
+- Accepting a lead creates an autonomous, user-gated research quest; it does not itself perform an experiment. A later decision change does not cancel that quest; manage it from the quest page.
 - Model cost, latency and availability follow the configured Codex account. A failed stage keeps earlier state and is retried on a later cycle.

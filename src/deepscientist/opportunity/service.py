@@ -56,6 +56,7 @@ class OpportunityService:
         self._wake_event = threading.Event()
         self._manual_event = threading.Event()
         self._thread: threading.Thread | None = None
+        self.quest_creator: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] | None = None
         self._ai_error: str | None = None
         if ai is not None:
             self.ai = ai
@@ -73,6 +74,12 @@ class OpportunityService:
             fetcher_factory=fetcher_factory,
         )
         self._recover_runtime_state()
+
+    def set_quest_creator(
+        self,
+        creator: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] | None,
+    ) -> None:
+        self.quest_creator = creator
 
     # ------------------------------------------------------------------
     def _recover_runtime_state(self) -> None:
@@ -309,22 +316,85 @@ class OpportunityService:
         if status not in {"accepted", "rejected", "watch"}:
             raise ValueError("Decision status must be accepted, rejected or watch.")
         note = str(body.get("note") or "").strip()
+        created_quest_id: str | None = None
         with self._lock:
-            if self.store.load_state().get("loop", {}).get("running"):
+            state = self.store.load_state()
+            if state.get("loop", {}).get("running"):
                 raise ValueError("本轮仍在运行，请等待完成后再记录决定。")
             leads = self.store.load_leads()
             lead = leads.get(lead_id)
             if not isinstance(lead, dict):
                 raise ValueError(f"Unknown lead: {lead_id}")
-            lead["decision"] = {"status": status, "note": note, "decided_at": utc_now()}
+            previous_decision = lead.get("decision") if isinstance(lead.get("decision"), dict) else {}
+            decision: dict[str, Any] = {"status": status, "note": note}
+            if previous_decision.get("status") == status and previous_decision.get("decided_at"):
+                decision["decided_at"] = previous_decision["decided_at"]
+            else:
+                decision["decided_at"] = utc_now()
+            lead["decision"] = decision
+            profile = self.store.load_profile()
+            if (
+                status == "accepted"
+                and self.quest_creator is not None
+                and not isinstance(lead.get("research_quest"), dict)
+            ):
+                try:
+                    snapshot = self.quest_creator(lead, profile)
+                except Exception as exc:  # noqa: BLE001 - keep the human decision and show why creation failed
+                    lead["research_quest_error"] = str(exc)
+                    self._event(
+                        state,
+                        "research_quest",
+                        f"研究任务创建失败：{exc}",
+                        lead_id=lead_id,
+                    )
+                else:
+                    snapshot = snapshot if isinstance(snapshot, dict) else {}
+                    quest_id = str(snapshot.get("quest_id") or "").strip()
+                    if not quest_id:
+                        lead["research_quest_error"] = "研究任务创建后未返回 quest_id。"
+                        self._event(
+                            state,
+                            "research_quest",
+                            "研究任务创建失败：未返回 quest_id",
+                            lead_id=lead_id,
+                        )
+                    else:
+                        lead["research_quest"] = {
+                            "quest_id": quest_id,
+                            "title": str(snapshot.get("title") or lead.get("title") or ""),
+                            "created_at": utc_now(),
+                            "auto_started": True,
+                        }
+                        lead.pop("research_quest_error", None)
+                        created_quest_id = quest_id
+                        self._event(
+                            state,
+                            "research_quest",
+                            f"已创建并启动研究任务 {quest_id}",
+                            lead_id=lead_id,
+                            quest_id=quest_id,
+                        )
+            elif (
+                status == "accepted"
+                and self.quest_creator is None
+                and not isinstance(lead.get("research_quest"), dict)
+            ):
+                lead["research_quest_error"] = "研究任务桥接尚未配置。"
             lead["updated_at"] = utc_now()
             leads[lead_id] = lead
             self.store.save_leads(leads)
-            state = self.store.load_state()
             self._event(state, "decision", f"线索 {lead_id} 已标记为 {status}", lead_id=lead_id)
             self.store.save_state(state)
         self.pipeline.build_recommendations()
-        return {"ok": True, "lead": lead, "recommendations": self.store.load_recommendations()}
+        existing_quest = lead.get("research_quest") if isinstance(lead.get("research_quest"), dict) else {}
+        return {
+            "ok": True,
+            "lead": lead,
+            "recommendations": self.store.load_recommendations(),
+            "quest_id": created_quest_id or existing_quest.get("quest_id"),
+            "quest_error": lead.get("research_quest_error"),
+        }
 
     # ------------------------------------------------------------------
     # Read model for the Web UI

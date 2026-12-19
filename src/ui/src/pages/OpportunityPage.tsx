@@ -102,6 +102,7 @@ const EVENT_KIND_LABELS: Record<string, string> = {
   opportunity: '机会',
   deep_scout: '深度调研',
   decision: '决定',
+  research_quest: '研究任务',
 }
 
 const CHIP_TONES: Record<ChipTone, string> = {
@@ -539,14 +540,17 @@ function RecommendationCard({
       {recommendation.decision_note ? (
         <p className="mt-2 text-xs text-muted-foreground">备注：{recommendation.decision_note}</p>
       ) : null}
-      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+      <p className="mt-3 text-[11px] text-muted-foreground">
+        接受会在 DeepScientist 中创建并启动一个研究任务；继续观察和暂不采用只记录选择。
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <Button
           size="sm"
           variant={decision === 'accepted' ? 'default' : 'outline'}
-          disabled={deciding || running}
+          disabled={deciding || running || Boolean(lead?.research_quest)}
           onClick={() => onDecide(recommendation.lead_id, 'accepted')}
         >
-          接受，进入研究候选
+          {lead?.research_quest ? '研究任务已创建' : '接受并创建研究任务'}
         </Button>
         <Button
           size="sm"
@@ -566,6 +570,19 @@ function RecommendationCard({
         </Button>
         {deciding ? <Loader2 className="ml-1 h-4 w-4 animate-spin text-muted-foreground" /> : null}
       </div>
+      {lead?.research_quest ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
+          <span>研究任务 {lead.research_quest.quest_id} 已创建并提交给 DeepScientist。</span>
+          <Button variant="outline" size="sm" className="h-7 rounded-full px-3 text-[11px]" asChild>
+            <Link to={`/projects/${lead.research_quest.quest_id}`}>打开研究任务</Link>
+          </Button>
+        </div>
+      ) : null}
+      {lead?.research_quest_error ? (
+        <p className="mt-2 rounded-md bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-700 dark:bg-rose-950/30 dark:text-rose-200">
+          研究任务创建失败：{lead.research_quest_error}
+        </p>
+      ) : null}
     </article>
   )
 }
@@ -667,8 +684,18 @@ export function OpportunityPage() {
     setBusyKey(`decision-${leadId}`)
     setFeedback(null)
     try {
-      await decideOpportunityLead(leadId, status)
-      setFeedback({ kind: 'ok', text: `已标记为「${DECISION_LABELS[status]}」。` })
+      const result = await decideOpportunityLead(leadId, status)
+      if (status === 'accepted') {
+        if (result.quest_error) {
+          setFeedback({ kind: 'error', text: `已标记为接受，但研究任务创建失败：${result.quest_error}` })
+        } else if (result.quest_id) {
+          setFeedback({ kind: 'ok', text: `已接受，并创建研究任务 ${result.quest_id}。` })
+        } else {
+          setFeedback({ kind: 'ok', text: '已标记为「已接受」。' })
+        }
+      } else {
+        setFeedback({ kind: 'ok', text: `已标记为「${DECISION_LABELS[status]}」。` })
+      }
       await refresh()
     } catch (error) {
       setFeedback({ kind: 'error', text: errorText(error) })
