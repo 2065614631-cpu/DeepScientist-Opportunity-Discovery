@@ -57,3 +57,34 @@ def test_short_message_stays_plain_text(tmp_path: Path) -> None:
 
     assert channel._maybe_convert_long_message(record) is False
     assert "完整内容已整理为文档" not in record["text"]
+
+
+
+def test_text_only_generic_connector_does_not_create_attachment(tmp_path: Path) -> None:
+    from deepscientist.channels.relay import GenericRelayChannel
+
+    channel = GenericRelayChannel(tmp_path, "telegram", {})
+    original = "这是一段很长但当前连接器不支持原生文件上传的报告。" * 40
+    record = {"kind": "assistant", "text": original, "attachments": []}
+
+    assert channel._maybe_convert_long_message(record) is False
+    assert record["text"] == original
+    assert record["attachments"] == []
+
+
+def test_qq_document_conversion_only_when_file_upload_enabled(tmp_path: Path) -> None:
+    from deepscientist.channels.qq import QQRelayChannel
+
+    quest_root = tmp_path / "quests" / "003"
+    quest_root.mkdir(parents=True)
+    text = "这是一段很长的 QQ 报告。" * 60
+    off = QQRelayChannel(tmp_path / "off", {"enable_file_upload_experimental": False})
+    record = {"kind": "assistant", "text": text, "quest_root": str(quest_root), "quest_id": "003", "attachments": []}
+    assert off._maybe_convert_long_message(record) is False
+    assert record["attachments"] == []
+
+    on = QQRelayChannel(tmp_path / "on", {"enable_file_upload_experimental": True})
+    assert on._maybe_convert_long_message(record) is True
+    attachment = record["attachments"][0]
+    assert attachment["connector_delivery"] == {"qq": {"media_kind": "file"}}
+    assert "/artifacts/reports/qq/" in Path(attachment["path"]).as_posix()

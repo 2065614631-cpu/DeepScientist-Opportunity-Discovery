@@ -139,9 +139,23 @@ class QQRelayChannel(BaseChannel):
         payload = read_json(self.root / "profiles" / normalized / "gateway.json", {})
         return payload if isinstance(payload, dict) else {}
 
+    def _maybe_convert_long_message(self, record: dict[str, Any]) -> bool:
+        if self.config.get("enable_file_upload_experimental") is not True:
+            return False
+        from .report_documents import maybe_materialize_report_document
+
+        return maybe_materialize_report_document(
+            record,
+            connector="qq",
+            fallback_root=self.root,
+            config=self.config,
+            delivery_hint={"qq": {"media_kind": "file"}},
+        )
+
     def send(self, payload: dict[str, Any]) -> dict[str, Any]:
         formatted = self._format_outbound(payload)
         record = {"sent_at": utc_now(), **formatted}
+        self._maybe_convert_long_message(record)
         try:
             delivery = self._deliver(record)
         except Exception as exc:  # pragma: no cover - defensive transport guard

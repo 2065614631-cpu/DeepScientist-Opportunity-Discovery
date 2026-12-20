@@ -443,6 +443,10 @@ class PromptBuilder:
             "- surface_reply_rule: use artifact.interact(...) for durable user-visible continuity; do not dump raw internal tool chatter into connector replies.",
             "- connector_contract_rule: choose the active connector surface from the latest inbound external user turn when one exists; otherwise fall back to the bound external connector; keep purely local web/TUI turns on the local surface even if the quest is externally bound.",
         ]
+        if connector and str(connector).strip().lower() not in {"", "local"}:
+            lines.append(
+                "- connector_report_document_rule: keep chat bubbles short on every connector. For a long report, analysis, table-heavy comparison, or multi-section proposal, put the formatted material in a quest-local report document when the active connector supports native file delivery, then send only a 1–2 sentence summary plus that one attachment using the connector's documented delivery hint. If the active connector cannot deliver files, do not paste the long report into chat: keep the reply to the conclusion and leave the full report in the quest/Web artifact. Decision requests stay short direct plain text and are not converted into documents."
+            )
 
         if connector == "qq":
             lines.extend(

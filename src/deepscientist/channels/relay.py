@@ -83,6 +83,7 @@ class GenericRelayChannel(BaseChannel):
     def send(self, payload: dict[str, Any]) -> dict[str, Any]:
         formatted = self._format_outbound(payload)
         record = {"sent_at": utc_now(), **formatted}
+        self._maybe_convert_long_message(record)
         try:
             delivery = self._deliver(record)
         except Exception as exc:  # pragma: no cover - defensive transport guard
@@ -126,6 +127,26 @@ class GenericRelayChannel(BaseChannel):
             "payload": record,
             "delivery": delivery,
         }
+
+    def _document_delivery_hint(self) -> dict[str, Any] | None:
+        """Native file delivery is currently wired for Weixin only."""
+        if self.name == "weixin":
+            return {"weixin": {"media_kind": "file"}}
+        return None
+
+    def _maybe_convert_long_message(self, record: dict[str, Any]) -> bool:
+        from .report_documents import maybe_materialize_report_document
+
+        hint = self._document_delivery_hint()
+        if hint is None:
+            return False
+        return maybe_materialize_report_document(
+            record,
+            connector=self.name,
+            fallback_root=self.root,
+            config=self.config,
+            delivery_hint=hint,
+        )
 
     def poll(self) -> list[dict[str, Any]]:
         return read_jsonl(self.inbox_path)
