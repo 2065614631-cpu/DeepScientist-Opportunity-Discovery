@@ -21,6 +21,7 @@ After binding succeeds, DeepScientist can:
 - send text replies back to the same WeChat context
 - send native WeChat images, videos, and files when the agent attaches a real local file
 - send auto-generated metric timeline images after each recorded main experiment when WeChat is the bound quest connector
+- automatically turn long outbound WeChat text (500+ characters) into a Markdown report under quest `artifacts/reports/wechat/` and send a short summary plus the document attachment; decision requests remain direct text
 
 Inbound media is materialized into the quest, not kept only in an ephemeral connector cache. The current path shape is:
 
