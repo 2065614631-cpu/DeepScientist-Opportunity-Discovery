@@ -256,3 +256,18 @@ def test_accepted_lead_creates_quest_once(tmp_path: Path) -> None:
     # A second accept must not create a duplicate quest.
     service.decide_lead("lead-x", {"status": "accepted"})
     assert calls == ["lead-x"]
+
+
+
+def test_retry_schedule_uses_backoff_then_resets() -> None:
+    from datetime import datetime, timezone
+
+    from deepscientist.opportunity.service import _next_run_after_cycle
+
+    now = datetime(2026, 12, 20, 2, 0, tzinfo=timezone.utc)
+    assert _next_run_after_cycle(now, 1440, 0) == "2026-12-21T02:00:00+00:00"
+    assert _next_run_after_cycle(now, 1440, 1) == "2026-12-20T02:05:00+00:00"
+    assert _next_run_after_cycle(now, 1440, 2) == "2026-12-20T02:15:00+00:00"
+    assert _next_run_after_cycle(now, 1440, 3) == "2026-12-20T02:45:00+00:00"
+    # After three quick retries, fall back to the normal daily interval.
+    assert _next_run_after_cycle(now, 1440, 4) == "2026-12-21T02:00:00+00:00"

@@ -62,7 +62,7 @@ Deep scouting uses Codex web search to assess literature overlap, novelty, feasi
 
 ## Persistent loop
 
-`OpportunityService` owns one daemon thread. Its next run time, current stage, last error and cycle count are persisted in `opportunity/state.json`. Re-enabling or restarting resumes the saved schedule; an interrupted in-flight cycle is detected and marked for retry. Cycles are single-flight. Manual runs are queued to the same thread, so a UI click cannot start overlapping AI work.
+`OpportunityService` owns one daemon thread. Its next run time, current stage, last error and cycle count are persisted in `opportunity/state.json`. Re-enabling or restarting resumes the saved schedule; an interrupted in-flight cycle is detected and marked for retry. Cycles are single-flight. Manual runs are queued to the same thread, so a UI click cannot start overlapping AI work. If an automatic cycle fails (for example a transient network error), the next attempt is scheduled after 5, 15, then 45 minutes; after those three quick retries it returns to the normal interval. A successful cycle resets the failure counter.
 
 ## Running from this checkout
 

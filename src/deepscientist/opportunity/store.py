@@ -33,6 +33,7 @@ def default_state() -> dict[str, Any]:
             "last_success_at": None,
             "last_error": None,
             "cycle_count": 0,
+            "consecutive_failures": 0,
         },
         "monitor": {
             "last_successful_run_at": None,

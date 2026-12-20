@@ -11,6 +11,9 @@ from .pipeline import OpportunityPipeline
 from .profile import normalize_profile
 from .store import OpportunityStore, utc_now
 
+# A transient network error must not push the next attempt out by a full day.
+RETRY_DELAYS_MINUTES = (5, 15, 45)
+
 
 class _FailingAI:
     def __init__(self, message: str) -> None:
@@ -18,6 +21,13 @@ class _FailingAI:
 
     def run_json(self, **_kwargs: Any) -> dict[str, Any]:
         raise RuntimeError(self.message)
+
+
+def _next_run_after_cycle(now: datetime, interval_minutes: float, consecutive_failures: int) -> str:
+    delay = float(interval_minutes)
+    if 0 < consecutive_failures <= len(RETRY_DELAYS_MINUTES):
+        delay = float(RETRY_DELAYS_MINUTES[consecutive_failures - 1])
+    return (now + timedelta(minutes=delay)).replace(microsecond=0).isoformat()
 
 
 def _parse_time(value: Any) -> datetime | None:
@@ -209,13 +219,17 @@ class OpportunityService:
         now = datetime.now(timezone.utc)
         auto_loop = bool(profile.get("auto_loop"))
         interval = float(profile.get("interval_minutes", 1440))
-        next_run = None
-        if auto_loop:
-            next_run = (now + timedelta(minutes=interval)).replace(microsecond=0).isoformat()
         errors = [str(item) for item in (summary.get("errors") or []) if str(item).strip()]
         with self._lock:
             state = self.store.load_state()
             loop = state["loop"]
+            if errors:
+                consecutive_failures = int(loop.get("consecutive_failures") or 0) + 1
+            else:
+                consecutive_failures = 0
+            next_run = None
+            if auto_loop:
+                next_run = _next_run_after_cycle(now, interval, consecutive_failures)
             loop.update(
                 running=False,
                 current_stage="idle",
@@ -223,6 +237,7 @@ class OpportunityService:
                 last_cycle_at=finished,
                 enabled=auto_loop,
                 next_run_at=next_run,
+                consecutive_failures=consecutive_failures,
                 cycle_count=int(loop.get("cycle_count") or 0) + 1,
             )
             if errors:
@@ -265,6 +280,7 @@ class OpportunityService:
             state["loop"].update(
                 enabled=True,
                 next_run_at=utc_now(),
+                consecutive_failures=0,
             )
             self.store.save_state(state)
         if not self._thread_alive():
