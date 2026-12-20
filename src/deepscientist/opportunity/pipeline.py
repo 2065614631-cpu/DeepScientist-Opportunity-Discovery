@@ -491,7 +491,9 @@ class OpportunityPipeline:
         eligible = [
             paper
             for paper in papers.values()
-            if paper.get("eligible") and paper.get("status") == "scored"
+            if paper.get("eligible")
+            and paper.get("status") == "scored"
+            and not isinstance(paper.get("replay"), dict)
         ]
         if not eligible:
             self._progress(progress, "opportunity", "暂无符合条件的实验论文")
@@ -672,6 +674,10 @@ class OpportunityPipeline:
                 continue
             decision = lead.get("decision")
             if isinstance(decision, dict) and decision.get("status"):
+                continue
+            # Historical replay test fixtures are read-only snapshots.  They stay
+            # visible in the UI but must not be picked up by the live scout loop.
+            if isinstance(lead.get("replay"), dict):
                 continue
             candidates.append(lead)
         candidates.sort(

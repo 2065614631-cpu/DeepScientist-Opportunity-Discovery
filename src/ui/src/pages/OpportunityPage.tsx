@@ -304,6 +304,7 @@ function PaperCard({ paper }: { paper: OpportunityPaper }) {
           {STATUS_LABELS[paper.status ?? ''] ?? paper.status ?? '未知'}
         </Chip>
         {paper.eligible ? <Chip tone="green">通过筛选</Chip> : null}
+        {paper.replay ? <Chip tone="violet">{paper.replay.label || '历史回放'}</Chip> : null}
         {scored ? (
           <span className="ml-auto text-sm font-semibold tabular-nums text-foreground">
             {formatNumber(score)}<span className="ml-0.5 text-[11px] font-normal text-muted-foreground">/100</span>
@@ -365,6 +366,7 @@ function LeadCard({ lead }: { lead: OpportunityLead }) {
           {lead.kind === 'sample' ? <FlaskConical className="h-3 w-3" /> : <Lightbulb className="h-3 w-3" />}
           {KIND_LABELS[lead.kind] ?? lead.kind}
         </Chip>
+        {lead.replay ? <Chip tone="violet">{lead.replay.label || '历史回放'}</Chip> : null}
         <Chip tone="amber">初筛 {formatNumber(lead.provisional_score)} / 5</Chip>
         <Chip tone={assessed ? 'green' : 'neutral'}>{assessed ? '已深度评估' : '待深度评估'}</Chip>
         {decision ? <Chip tone={decision === 'accepted' ? 'green' : decision === 'rejected' ? 'red' : 'amber'}>{DECISION_LABELS[decision] ?? decision}</Chip> : null}
@@ -468,6 +470,7 @@ function RecommendationCard({
               {recommendation.label || recommendation.status}
             </Chip>
             <Chip tone="blue">{KIND_LABELS[recommendation.kind ?? ''] ?? recommendation.kind ?? '机会'}</Chip>
+            {lead?.replay ? <Chip tone="violet">{lead.replay.label || '历史回放'}</Chip> : null}
             {decision ? <Chip tone={decision === 'accepted' ? 'green' : decision === 'rejected' ? 'red' : 'amber'}>{DECISION_LABELS[decision] ?? decision}</Chip> : null}
           </div>
           <h3 className="mt-2 text-[15px] font-semibold leading-6 text-foreground">{recommendation.title || lead?.title}</h3>

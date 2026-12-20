@@ -57,6 +57,16 @@ export type PaperScores = {
   communication?: number
 }
 
+export type OpportunityReplay = {
+  label?: string
+  date?: string
+  source?: string
+  kind?: string
+  source_report?: string
+  note?: string
+  imported_at?: string
+}
+
 export type OpportunityPaper = {
   arxiv_id: string
   title: string
@@ -88,6 +98,7 @@ export type OpportunityPaper = {
   detail_error?: string | null
   fetched_at?: string | null
   scored_at?: string | null
+  replay?: OpportunityReplay | null
 }
 
 export type OpportunitySource = { title: string; url: string }
@@ -176,6 +187,7 @@ export type OpportunityLead = {
   research_quest_error?: string | null
   literature_search?: OpportunityLiteratureSearch | null
   literature_search_error?: string | null
+  replay?: OpportunityReplay | null
 }
 
 export type OpportunityRecommendation = {

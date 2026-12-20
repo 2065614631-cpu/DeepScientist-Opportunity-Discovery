@@ -463,6 +463,7 @@ class OpportunityService:
                         "scores",
                         "overall_score_100",
                         "eligible",
+                        "replay",
                         "flags",
                         "evidence_level",
                         "screen_error",
