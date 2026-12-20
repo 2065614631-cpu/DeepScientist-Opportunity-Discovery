@@ -27,5 +27,6 @@
 - 默认三个来源：`cond-mat.mtrl-sci`、`cond-mat.str-el`、`cond-mat.supr-con` 的 recent 页面。可编辑，但来源必须是 arXiv recent 列表 URL。
 - 初筛和评分通过 Codex 的结构化 JSON 输出完成；摘要阶段标记为 `abstract_only`，质量分会向先验收缩，不能当作全文结论。
 - 深度调研会进行 web 搜索并保存来源 URL，但仍是初步查新；必须由人工复核。
+ 在 deep-scout 调用前，流程还会让模型生成多条较宽的 arXiv API 查询，逐条执行、去重并作为必须检查的先例注入提示；结果必须给出 `closest_prior_work` 和 `novelty_audit`。这是为了修补初版 LSCO 审计漏掉 arXiv:2601.01643 的问题。由于仍受 arXiv 覆盖面和查询生成质量限制，“没有命中”不等于首创性结论。
 - 自动循环是一个 daemon 线程，单飞执行；`next_run_at`、错误和运行阶段写入状态文件，重启后会恢复。自动循环默认关闭。 自动循环的一轮失败后，会在 5、15、45 分钟后自动重试；三次快速重试仍失败则回到正常间隔。成功一轮后失败计数清零。
 - **接受**会创建并启动一个 DeepScientist quest（autonomous workspace、user_gated、24 小时预算，完整 brief 包含 lead、支持论文、深度评估、来源和画像约束），并在推荐卡上显示 `/projects/{quest_id}` 链接。重复接受同一 lead 不会重复创建；创建失败会保留决定并显示错误。**继续观察**和**暂不采用**只记录决定。已有 quest 之后再改决定不会自动停止该 quest，需要到项目页管理。

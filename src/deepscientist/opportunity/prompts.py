@@ -162,6 +162,20 @@ def deep_scout_schema() -> dict[str, Any]:
                     "additionalProperties": False,
                 },
             },
+            "closest_prior_work": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string"},
+                        "url": {"type": "string"},
+                        "relation": {"type": "string"},
+                    },
+                    "required": ["title", "url", "relation"],
+                    "additionalProperties": False,
+                },
+            },
+            "novelty_audit": {"type": "string"},
         },
         "required": [
             "feasibility_score",
@@ -179,9 +193,78 @@ def deep_scout_schema() -> dict[str, Any]:
             "risks",
             "open_questions",
             "sources",
+            "closest_prior_work",
+            "novelty_audit",
         ],
         "additionalProperties": False,
     }
+
+
+def literature_query_schema() -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": {
+            "queries": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "topic": {"type": "string"},
+                        "search_query": {"type": "string"},
+                    },
+                    "required": ["topic", "search_query"],
+                    "additionalProperties": False,
+                },
+            }
+        },
+        "required": ["queries"],
+        "additionalProperties": False,
+    }
+
+
+def literature_query_prompt(profile: dict[str, Any], lead: dict[str, Any]) -> str:
+    lead_view = {
+        key: value
+        for key, value in lead.items()
+        if key not in {"assessment", "decision", "research_quest", "literature_search"}
+    }
+    return (
+        "为下面的科研 lead 设计一组 arXiv API 查新查询。只生成检索式，不评价 lead。\n"
+        "要求：\n"
+        "1. 生成 5–8 条检索式；不要只搜索完整标题，单一关键词太窄。\n"
+        "2. 每条用 arXiv API 的 `all:term AND all:\"multi word\"` 语法；每条最多 3 个 all: 条件。\n"
+        "3. 至少 2 条必须是非常宽松的三概念查询：材料大类/体系族 + 主要调控（如 pressure、strain、field）+ 主要探测/观测（如 RIXS、XAS、transport）。这两条不得再加入 photoinduced、charge transfer、orbital hybridization、hydrostatic、resistivity 等二级限定词；宽查询中至少一条使用大材料族词（如 cuprate），不能只用缩写或完整化学式。仅当 lead 的探针确实不是 X 射线光谱时，才用对应探针替换 RIXS。\n"
+        "4. 例如 LSCO 方向应包含类似 `all:cuprate AND all:pressure AND all:RIXS` 的三词宽查询；其他领域也同理，用同层的材料泛称、调控和探针替换。其余查询可加入完整化学式、缩写、近义机制词或替代探针以扩展覆盖；把中文概念翻成英文；无需日期限定。\n"
+        "5. 不要生成违反 arXiv API 语法的引号或布尔结构；每条 search_query 保持简短。\n\n"
+        "待查新 lead：\n" + json.dumps(lead_view, ensure_ascii=False) + "\n\n" + _profile_block(profile)
+    )
+
+
+def _literature_hits_block(literature_search: dict[str, Any] | None) -> str:
+    if not isinstance(literature_search, dict):
+        return "未执行额外的 arXiv API 查新。"
+    hits = literature_search.get("hits") or []
+    compact = []
+    for hit in hits[:25]:
+        if not isinstance(hit, dict):
+            continue
+        compact.append(
+            {
+                "arxiv_id": hit.get("arxiv_id", ""),
+                "title": hit.get("title", ""),
+                "published": hit.get("published", ""),
+                "abstract": str(hit.get("abstract", ""))[:900],
+                "url": hit.get("url", ""),
+                "matched_query": hit.get("query", ""),
+            }
+        )
+    parts = [
+        "已生成的 arXiv API 查询：\n" + json.dumps(literature_search.get("queries") or [], ensure_ascii=False),
+        "命中的候选先例（按查询顺序截断；不等于穷尽查新）：\n" + json.dumps(compact, ensure_ascii=False),
+    ]
+    if literature_search.get("errors"):
+        parts.append("检索错误：\n" + json.dumps(literature_search.get("errors")[:5], ensure_ascii=False))
+    return "\n\n".join(parts)
 
 
 def _profile_block(profile: dict[str, Any], *, include_lab: bool = False) -> str:
@@ -307,6 +390,7 @@ def deep_scout_prompt(
     profile: dict[str, Any],
     lead: dict[str, Any],
     papers: list[dict[str, Any]],
+    literature_search: dict[str, Any] | None = None,
 ) -> str:
     compact = []
     for paper in papers:
@@ -337,14 +421,21 @@ def deep_scout_prompt(
         "- 最终给出推荐的真实实验方向/样品、成功判据和 kill criteria。\n"
         "必须只引用真实存在且你能核对的来源；sources 中提供标题和 URL。不要执行实验或下载大量数据。\n"
         "评分 1–5（越高越好）：feasibility_score、novelty_score、impact_score、fit_score。"
-        "verdict 只能是 worth_real_experiment、watch 或 reject。\n\n"
+        "verdict 只能是 worth_real_experiment、watch 或 reject。\n"
+        "【自动查新候选先例】下面是从 arXiv API 命中并截取的结果，不代表穷尽。你必须逐条考虑它们；"
+        "如果至少一条在材料体系、调控方式或测量观测量上接近，novelty_score 不得高于 2，"
+        "除非你能明确指出实质差异并说明理由。必须把最接近的先例写进 closest_prior_work，"
+        "并在 novelty_audit 中说明这次自动检索覆盖了什么、遗漏风险是什么。"
+        "没有命中只能说明检索范围内未发现，不能声称首创或 priority。\n\n"
         "当前时间：{now}\n\n"
         "{profile}\n\n"
         "待评估 lead：\n{lead}\n\n"
+        "自动查新候选：\n{literature}\n\n"
         "触发该 lead 的论文：\n{papers}"
     ).format(
         now=datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         profile=_profile_block(profile, include_lab=True),
         lead=json.dumps(lead_view, ensure_ascii=False),
+        literature=_literature_hits_block(literature_search),
         papers=json.dumps(compact, ensure_ascii=False),
     )

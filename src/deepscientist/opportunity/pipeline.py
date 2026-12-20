@@ -17,6 +17,7 @@ from typing import Any, Callable
 
 from .ai import CodexAnalysisClient
 from .arxiv import ArxivFetcher, enumerate_recent, fetch_metadata
+from .literature import ArxivSearchClient
 from .profile import source_map
 from .prompts import (
     ARTICLE_TYPES,
@@ -24,6 +25,8 @@ from .prompts import (
     deep_scout_schema,
     detail_prompt,
     detail_schema,
+    literature_query_prompt,
+    literature_query_schema,
     opportunity_prompt,
     opportunity_schema,
     screen_prompt,
@@ -598,6 +601,64 @@ class OpportunityPipeline:
     # ------------------------------------------------------------------
     # Deep-scout stage
     # ------------------------------------------------------------------
+    def _generate_novelty_queries(self, profile: dict[str, Any], lead: dict[str, Any]) -> list[str]:
+        result = self.ai.run_json(
+            prompt=literature_query_prompt(profile, lead),
+            schema=literature_query_schema(),
+            search=False,
+            model=str(profile.get("analysis_model") or ""),
+            reasoning_effort="medium",
+            timeout_seconds=180,
+        )
+        queries: list[str] = []
+        for item in result.get("queries") or []:
+            if isinstance(item, dict):
+                query = str(item.get("search_query") or "").strip()
+            else:
+                query = str(item or "").strip()
+            if query and query not in queries:
+                queries.append(query)
+        if not queries:
+            raise ValueError("arXiv query generation returned no usable search queries.")
+        return queries[:8]
+
+    def _run_literature_search(self, profile: dict[str, Any], lead: dict[str, Any]) -> dict[str, Any]:
+        audit: dict[str, Any] = {
+            "started_at": utc_now(),
+            "queries": [],
+            "hits": [],
+            "coverage": [],
+            "errors": [],
+        }
+        try:
+            queries = self._generate_novelty_queries(profile, lead)
+            audit["queries"] = queries
+            with ArxivSearchClient(request_delay_seconds=3.0) as client:
+                found = client.search_many(queries, max_results_per_query=8, max_rows_per_query=5)
+            supporting = {str(item) for item in (lead.get("supporting_arxiv_ids") or [])}
+            hits = []
+            for hit in found.get("hits") or []:
+                arxiv_id = str(hit.get("arxiv_id") or "")
+                if arxiv_id in supporting:
+                    continue
+                copied = dict(hit)
+                copied["abstract"] = str(copied.get("abstract") or "")[:1200]
+                hits.append(copied)
+            audit.update(
+                {
+                    "hits": hits,
+                    "coverage": found.get("coverage") or [],
+                    "errors": list(found.get("errors") or []),
+                    "raw_hit_count": found.get("raw_hit_count", 0),
+                    "unique_hit_count": found.get("unique_hit_count", 0),
+                    "finished_at": utc_now(),
+                }
+            )
+        except Exception as exc:  # noqa: BLE001 - novelty search is additive; web scouting can continue
+            audit["errors"].append(str(exc))
+            audit["finished_at"] = utc_now()
+        return audit
+
     def _run_deep_scout(self, profile: dict[str, Any], progress: Progress) -> dict[str, Any]:
         limit = int(profile.get("deep_scout_limit", 1))
         if limit <= 0:
@@ -629,9 +690,17 @@ class OpportunityPipeline:
                 for arxiv_id in (lead.get("supporting_arxiv_ids") or [])
                 if arxiv_id in papers
             ]
+            self._progress(progress, "deep_scout", f"自动 arXiv 查新：{lead.get('title', '')[:80]}")
+            literature_search = self._run_literature_search(profile, lead)
+            lead["literature_search"] = literature_search
+            lead["literature_search_error"] = (
+                "; ".join(literature_search.get("errors") or []) or None
+            )
+            leads[str(lead["id"])] = lead
+            self.store.save_leads(leads)
             try:
                 result = self.ai.run_json(
-                    prompt=deep_scout_prompt(profile, lead, supporting),
+                    prompt=deep_scout_prompt(profile, lead, supporting, literature_search=literature_search),
                     schema=deep_scout_schema(),
                     search=True,
                     model=str(profile.get("analysis_model") or ""),

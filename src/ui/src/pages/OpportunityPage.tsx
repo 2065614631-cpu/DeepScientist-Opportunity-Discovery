@@ -497,6 +497,32 @@ function RecommendationCard({
             {assessment.literature_assessment ? (
               <div><div className="font-medium text-foreground">文献调研</div><p className="text-muted-foreground">{assessment.literature_assessment}</p></div>
             ) : null}
+            {lead?.literature_search && ((lead.literature_search.queries?.length ?? 0) > 0 || (lead.literature_search.hits?.length ?? 0) > 0) ? (
+              <div>
+                <div className="font-medium text-foreground">自动 arXiv 查新</div>
+                <p className="text-muted-foreground">
+                  执行 {lead.literature_search.queries?.length ?? 0} 条查询，返回 {lead.literature_search.hits?.length ?? 0} 条候选。
+                  {(lead.literature_search.errors?.length ?? 0) > 0 ? ` 有 ${lead.literature_search.errors?.length} 个查询失败，查新不完整。` : ''}
+                </p>
+                {(lead.literature_search.queries?.length ?? 0) > 0 ? <p className="mt-1 break-words text-[11px] text-muted-foreground">查询：{lead.literature_search.queries?.join('；')}</p> : null}
+              </div>
+            ) : null}
+            {assessment.closest_prior_work?.length ? (
+              <div>
+                <div className="font-medium text-foreground">自动查新：最接近的先例</div>
+                <ul className="mt-1 list-disc space-y-1 pl-4 text-muted-foreground">
+                  {assessment.closest_prior_work.map((item, index) => (
+                    <li key={`${item.url}-${index}`}>
+                      <a href={item.url} target="_blank" rel="noreferrer" className="text-sky-700 underline underline-offset-2 hover:text-sky-900 dark:text-sky-300">{item.title}</a>
+                      {item.relation ? ` — ${item.relation}` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {assessment.novelty_audit ? (
+              <div><div className="font-medium text-foreground">查新覆盖与限制</div><p className="text-muted-foreground">{assessment.novelty_audit}</p></div>
+            ) : null}
             {assessment.novelty_assessment ? (
               <div><div className="font-medium text-foreground">创新性</div><p className="text-muted-foreground">{assessment.novelty_assessment}</p></div>
             ) : null}

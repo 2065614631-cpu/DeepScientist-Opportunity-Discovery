@@ -92,6 +92,32 @@ export type OpportunityPaper = {
 
 export type OpportunitySource = { title: string; url: string }
 
+export type OpportunityPriorWork = {
+  title: string
+  url: string
+  relation: string
+}
+
+export type OpportunityLiteratureHit = {
+  arxiv_id?: string
+  title?: string
+  abstract?: string
+  published?: string
+  url?: string
+  query?: string
+}
+
+export type OpportunityLiteratureSearch = {
+  queries?: string[]
+  hits?: OpportunityLiteratureHit[]
+  errors?: string[]
+  coverage?: unknown[]
+  raw_hit_count?: number
+  unique_hit_count?: number
+  started_at?: string
+  finished_at?: string
+}
+
 export type OpportunityAssessment = {
   feasibility_score?: number
   novelty_score?: number
@@ -108,6 +134,8 @@ export type OpportunityAssessment = {
   risks?: string[]
   open_questions?: string[]
   sources?: OpportunitySource[]
+  closest_prior_work?: OpportunityPriorWork[]
+  novelty_audit?: string
   assessed_at?: string
 }
 
@@ -146,6 +174,8 @@ export type OpportunityLead = {
   decision?: OpportunityDecision | null
   research_quest?: OpportunityResearchQuest | null
   research_quest_error?: string | null
+  literature_search?: OpportunityLiteratureSearch | null
+  literature_search_error?: string | null
 }
 
 export type OpportunityRecommendation = {
