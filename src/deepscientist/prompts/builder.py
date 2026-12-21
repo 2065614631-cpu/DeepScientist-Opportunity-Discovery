@@ -442,6 +442,7 @@ class PromptBuilder:
             "- surface_rule: treat web, TUI, and connector threads as one continuous quest, but adapt the amount of detail to the active surface.",
             "- surface_reply_rule: use artifact.interact(...) for durable user-visible continuity; do not dump raw internal tool chatter into connector replies.",
             "- connector_contract_rule: choose the active connector surface from the latest inbound external user turn when one exists; otherwise fall back to the bound external connector; keep purely local web/TUI turns on the local surface even if the quest is externally bound.",
+            "- report_language_rule: write every user-facing report document in the user's language on every surface (Web/TUI or connector); for a Chinese request use Simplified Chinese for title, headings, body, tables and conclusions, not English-only.",
         ]
         if connector and str(connector).strip().lower() not in {"", "local"}:
             lines.append(
