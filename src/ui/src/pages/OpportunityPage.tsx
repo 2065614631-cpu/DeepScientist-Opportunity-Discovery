@@ -98,7 +98,7 @@ const DECISION_LABELS: Record<string, string> = {
 
 const EVENT_KIND_LABELS: Record<string, string> = {
   stage: '阶段',
-  cycle: '循环',
+  cycle: '轮次',
   opportunity: '机会',
   deep_scout: '深度调研',
   decision: '决定',
@@ -564,7 +564,7 @@ function RecommendationCard({
           </div>
         </details>
       ) : (
-        <p className="mt-3 text-xs text-muted-foreground">尚未完成深度评估，下一轮循环会自动处理排名靠前的候选。</p>
+        <p className="mt-3 text-xs text-muted-foreground">尚未完成深度评估，下一轮定时监测会自动处理排名靠前的候选。</p>
       )}
       {recommendation.decision_note ? (
         <p className="mt-2 text-xs text-muted-foreground">备注：{recommendation.decision_note}</p>
@@ -628,6 +628,8 @@ export function OpportunityPage() {
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
   const [loading, setLoading] = useState(true)
   const [paperPage, setPaperPage] = useState(1)
+  const [paperTypeFilter, setPaperTypeFilter] = useState('all')
+  const [paperTagFilter, setPaperTagFilter] = useState('all')
   const [leadPage, setLeadPage] = useState(1)
   const [recommendationPage, setRecommendationPage] = useState(1)
   const pageScrollRef = useRef<HTMLDivElement>(null)
@@ -700,7 +702,7 @@ export function OpportunityPage() {
       setSourcesText(result.profile.sources.join('\n'))
       setDirty(false)
       setSnapshot((previous) => (previous ? { ...previous, profile: result.profile } : previous))
-      setFeedback({ kind: 'ok', text: '画像与循环设置已保存。' })
+      setFeedback({ kind: 'ok', text: '画像与定时设置已保存。' })
       await refresh()
     } catch (error) {
       setFeedback({ kind: 'error', text: errorText(error) })
@@ -738,15 +740,36 @@ export function OpportunityPage() {
     pageScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
+  useEffect(() => {
+    setPaperPage(1)
+  }, [paperTypeFilter, paperTagFilter])
+
   const leadById = useMemo(() => {
     const result = new Map<string, OpportunityLead>()
     for (const lead of snapshot?.leads ?? []) result.set(lead.id, lead)
     return result
   }, [snapshot?.leads])
 
-  const paperPageCount = Math.max(1, Math.ceil((snapshot?.papers.length ?? 0) / MONITOR_PAGE_SIZE))
+  const papers = snapshot?.papers ?? []
+  const paperTypeOptions = useMemo(() => {
+    const present = new Set(papers.map((paper) => paper.article_type).filter(Boolean))
+    return Object.keys(TYPE_LABELS).filter((type) => present.has(type))
+  }, [papers])
+  const paperTagOptions = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const paper of papers) {
+      for (const tag of paper.tags ?? []) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN'))
+  }, [papers])
+  const filteredPapers = useMemo(() => papers.filter((paper) => {
+    const typeMatches = paperTypeFilter === 'all' || paper.article_type === paperTypeFilter
+    const tagMatches = paperTagFilter === 'all' || (paper.tags ?? []).includes(paperTagFilter)
+    return typeMatches && tagMatches
+  }), [papers, paperTypeFilter, paperTagFilter])
+  const paperPageCount = Math.max(1, Math.ceil(filteredPapers.length / MONITOR_PAGE_SIZE))
   const safePaperPage = Math.min(paperPage, paperPageCount)
-  const pagedPapers = (snapshot?.papers ?? []).slice(
+  const pagedPapers = filteredPapers.slice(
     (safePaperPage - 1) * MONITOR_PAGE_SIZE,
     safePaperPage * MONITOR_PAGE_SIZE
   )
@@ -858,7 +881,7 @@ export function OpportunityPage() {
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Chip tone={loop.enabled ? 'green' : 'neutral'}>{loop.enabled ? '自动循环已开启' : '自动循环未开启'}</Chip>
+                  <Chip tone={loop.enabled ? 'green' : 'neutral'}>{loop.enabled ? '定时监测已开启' : '定时监测未开启'}</Chip>
                   <Chip tone={running ? 'blue' : 'neutral'}>
                     {running ? <Loader2 className="h-3 w-3 animate-spin" /> : <Clock className="h-3 w-3" />}
                     {running ? STAGE_LABELS[stage] || stage : '空闲'}
@@ -895,17 +918,17 @@ export function OpportunityPage() {
                     variant="outline"
                     size="sm"
                     disabled={Boolean(busyKey)}
-                    onClick={() => void runAction('loop-stop', stopOpportunityLoop, '已停止自动循环。正在进行的这一轮会继续完成。')}
+                    onClick={() => void runAction('loop-stop', stopOpportunityLoop, '已关闭定时监测。正在进行的这一轮会继续完成。')}
                   >
-                    <Square className="mr-2 h-4 w-4" /> 停止自动循环
+                    <Square className="mr-2 h-4 w-4" /> 关闭定时监测
                   </Button>
                 ) : (
                   <Button
                     size="sm"
                     disabled={Boolean(busyKey)}
-                    onClick={() => void runAction('loop-start', startOpportunityLoop, '已启动自动循环，第一轮即将开始。')}
+                    onClick={() => void runAction('loop-start', startOpportunityLoop, '已开启定时监测，下一次 arXiv 公告后会运行。')}
                   >
-                    <Activity className="mr-2 h-4 w-4" /> 启动自动循环
+                    <Activity className="mr-2 h-4 w-4" /> 开启定时监测
                   </Button>
                 )}
               </div>
@@ -980,11 +1003,11 @@ export function OpportunityPage() {
             <div className="grid gap-4 lg:grid-cols-[1.25fr_0.75fr]">
               <Card>
                 <CardHeader className="pb-3">
-                  <CardTitle className="text-[16px] text-foreground">循环说明</CardTitle>
+                  <CardTitle className="text-[16px] text-foreground">定时说明</CardTitle>
                   <CardDescription className="text-xs leading-5">
                     每一轮从配置的 arXiv recent 页面发现新论文，先经过实验门槛与相关性评分，再产生方向或样品机会；
                     排名靠前的机会会用 Codex 的 web 搜索做文献调研、创新性与可行性评估，最后形成一份初步推荐。
-                    自动循环的间隔、画像与实验室约束可在“研究画像”中修改，状态会落盘并在 daemon 重启后恢复。
+                    定时运行固定在 arXiv 公告后 10 分钟：美东周日–周四 20:10（北京时间次日 09:10，夏令时 08:10）。画像与实验室约束可在“研究画像”中修改，状态会落盘并在 daemon 重启后恢复。
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-2 text-xs leading-5 text-muted-foreground">
@@ -997,7 +1020,7 @@ export function OpportunityPage() {
               <Card>
                 <CardHeader className="pb-3">
                   <CardTitle className="text-[16px] text-foreground">最近事件</CardTitle>
-                  <CardDescription className="text-xs">监测、机会、评估与循环的状态记录</CardDescription>
+                  <CardDescription className="text-xs">监测、机会、评估与定时的状态记录</CardDescription>
                 </CardHeader>
                 <CardContent className="max-h-80 space-y-2 overflow-y-auto pr-1">
                   {snapshot.events.length ? (
@@ -1023,7 +1046,7 @@ export function OpportunityPage() {
           <Card>
             <CardHeader>
               <SectionHeading
-                title="研究画像与循环设置"
+                title="研究画像与定时设置"
                 description="画像会同时用于论文筛选、机会生成和深度评估。实验室能力与约束是判断“值得做真实实验”的必要条件，建议按实际情况修改。"
                 action={dirty ? <Chip tone="amber">有未保存修改</Chip> : null}
               />
@@ -1093,14 +1116,13 @@ export function OpportunityPage() {
                 <CheckboxField
                   checked={form.auto_loop}
                   onChange={(checked) => updateForm('auto_loop', checked)}
-                  title="保存后开启自动循环"
-                  description={`每 ${form.interval_minutes} 分钟运行一轮；也可以保存后在顶部按钮中启动。`}
+                  title="保存后开启定时监测"
+                  description="固定在 arXiv 每日公告后 10 分钟运行（美东周日–周四 20:10）；也可以保存后在顶部按钮中开启。"
                 />
               </div>
               <div>
                 <div className="mb-2 text-xs font-medium text-foreground">监测与分析规模</div>
                 <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                  <NumberField label="循环间隔（分钟）" value={form.interval_minutes} min={5} max={43200} onChange={(value) => updateForm('interval_minutes', value)} />
                   <NumberField label="首次回看（小时）" value={form.lookback_hours} min={1} max={168} onChange={(value) => updateForm('lookback_hours', value)} />
                   <NumberField label="机会分析窗口（小时）" value={form.opportunity_window_hours} min={1} max={720} onChange={(value) => updateForm('opportunity_window_hours', value)} />
                   <NumberField label="每轮分析论文池" value={form.opportunity_pool_size} min={5} max={60} onChange={(value) => updateForm('opportunity_pool_size', value)} />
@@ -1132,7 +1154,7 @@ export function OpportunityPage() {
                   保存画像与设置
                 </Button>
                 <span className="text-[11px] text-muted-foreground">
-                  保存后会立即应用；若开启自动循环，调度状态从此刻开始更新。
+                  保存后会立即应用；若开启定时监测，下一轮按 arXiv 公告时间表计算。
                 </span>
               </div>
             </CardContent>
@@ -1144,14 +1166,56 @@ export function OpportunityPage() {
             <SectionHeading
               title={`论文监测（${snapshot.counts.papers}）`}
               description={`窗口内发现并已进入本地库的论文。最近列表发现：${formatTime(snapshot.monitor.last_attempt_at)}；等待元数据重试：${snapshot.monitor.pending_entries} 篇。`}
-              action={<Pager page={safePaperPage} pageCount={paperPageCount} total={snapshot.papers.length} onPageChange={changePage(setPaperPage)} />}
+              action={<Pager page={safePaperPage} pageCount={paperPageCount} total={filteredPapers.length} onPageChange={changePage(setPaperPage)} />}
             />
-            {snapshot.papers.length ? pagedPapers.map((paper) => <PaperCard key={paper.arxiv_id} paper={paper} />) : (
+            {snapshot.papers.length ? (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5">
+                <span className="text-xs font-medium text-foreground/80">筛选</span>
+                <select
+                  aria-label="按论文分类筛选"
+                  value={paperTypeFilter}
+                  onChange={(event) => setPaperTypeFilter(event.target.value)}
+                  className="h-8 max-w-[190px] rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-sky-400"
+                >
+                  <option value="all">全部分类</option>
+                  {paperTypeOptions.map((type) => (
+                    <option key={type} value={type}>{TYPE_LABELS[type] ?? type}</option>
+                  ))}
+                </select>
+                <select
+                  aria-label="按论文标签筛选"
+                  value={paperTagFilter}
+                  onChange={(event) => setPaperTagFilter(event.target.value)}
+                  className="h-8 max-w-[220px] rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-sky-400"
+                >
+                  <option value="all">全部标签</option>
+                  {paperTagOptions.map(([tag, count]) => (
+                    <option key={tag} value={tag}>{tag}（{count}）</option>
+                  ))}
+                </select>
+                {(paperTypeFilter !== 'all' || paperTagFilter !== 'all') ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 rounded-full px-3 text-xs"
+                    onClick={() => { setPaperTypeFilter('all'); setPaperTagFilter('all') }}
+                  >
+                    清除筛选
+                  </Button>
+                ) : null}
+                <span className="ml-auto text-xs text-muted-foreground">筛选结果 {filteredPapers.length} / {snapshot.papers.length} 篇</span>
+              </div>
+            ) : null}
+            {snapshot.papers.length ? (
+              filteredPapers.length ? pagedPapers.map((paper) => <PaperCard key={paper.arxiv_id} paper={paper} />) : (
+                <Card><CardContent className="p-6 text-sm text-muted-foreground">没有符合当前分类和标签条件的论文。</CardContent></Card>
+              )
+            ) : (
               <Card><CardContent className="p-6 text-sm text-muted-foreground">还没有论文。点击“立即运行一轮”开始监测。</CardContent></Card>
             )}
-            {snapshot.papers.length ? (
+            {filteredPapers.length ? (
               <div className="flex justify-end pt-1">
-                <Pager page={safePaperPage} pageCount={paperPageCount} total={snapshot.papers.length} onPageChange={changePage(setPaperPage)} />
+                <Pager page={safePaperPage} pageCount={paperPageCount} total={filteredPapers.length} onPageChange={changePage(setPaperPage)} />
               </div>
             ) : null}
           </div>

@@ -8,11 +8,11 @@ The feature is experimental. It lives beside quests rather than turning every op
 
 ## UI and API
 
-Open `/opportunity` from the landing page navigation ("机会发现" / "Discover"). The page has tabs for the profile, monitored papers, opportunity leads and final recommendations. It also shows the current cycle stage and supports:
+Open `/opportunity` from the landing page navigation ("机会发现" / "Discover"). The page has tabs for the profile, monitored papers, opportunity leads and final recommendations. The monitored-paper library can be filtered by article type and tag, with pagination preserved. It also shows the current cycle stage and supports:
 
-- saving the profile, lab capabilities, constraints, sources, thresholds and loop interval;
+- saving the profile, lab capabilities, constraints, sources, thresholds and the fixed schedule switch;
 - running one cycle now;
-- starting/stopping the persistent automatic loop;
+- enabling/disabling the fixed arXiv announcement schedule;
 - accepting, watching or rejecting an assessed lead.
 
 The API is deliberately small:
@@ -22,7 +22,7 @@ The API is deliberately small:
 | GET | `/api/opportunity` | Full UI snapshot |
 | PUT | `/api/opportunity/profile` | Validate and save profile + loop settings |
 | POST | `/api/opportunity/run` | Request one cycle |
-| POST | `/api/opportunity/loop/start` | Enable the automatic loop |
+| POST | `/api/opportunity/loop/start` | Enable the fixed arXiv announcement schedule |
 | POST | `/api/opportunity/loop/stop` | Disable scheduling; a running cycle may finish |
 | POST | `/api/opportunity/leads/{lead_id}/decision` | Save a decision; accepting creates and starts a research quest |
 
@@ -62,9 +62,9 @@ Before the deep-scout model call, the pipeline asks the model for several broad 
 
 `Accept and create research task` is the one decision with a side effect: it creates a normal DeepScientist quest (autonomous workspace, user-gated decisions, 24-hour budget) whose brief contains the lead, supporting papers, deep assessment, sources, profile and cautions, then starts it through the normal quest chat path. The link to `/projects/{quest_id}` appears on the recommendation card. Creating the quest is idempotent: accepting the same lead again returns the existing task instead of making a duplicate. `Watch` and `Reject` only save the decision. If quest creation fails, the accepted decision and the error are kept so the user can retry. Changing the decision later does not stop an already-created quest.
 
-## Persistent loop
+## Fixed arXiv announcement schedule
 
-`OpportunityService` owns one daemon thread. Its next run time, current stage, last error and cycle count are persisted in `opportunity/state.json`. Re-enabling or restarting resumes the saved schedule; an interrupted in-flight cycle is detected and marked for retry. Cycles are single-flight. Manual runs are queued to the same thread, so a UI click cannot start overlapping AI work. If an automatic cycle fails (for example a transient network error), the next attempt is scheduled after 5, 15, then 45 minutes; after those three quick retries it returns to the normal interval. A successful cycle resets the failure counter.
+`OpportunityService` owns one daemon thread. Automatic runs are scheduled at **20:10 US Eastern, Sunday through Thursday** — ten minutes after arXiv’s new-submission announcement; there are no Friday or Saturday runs. The timezone conversion follows US daylight saving time (09:10 Beijing in winter, 08:10 in summer). Next run time, current stage, last error and cycle count are persisted in `opportunity/state.json`; re-enabling or restarting resumes the saved schedule. The thread sleeps until the scheduled time and wakes only for a schedule/manual-run/start/stop request. Cycles are single-flight and manual runs are queued on the same thread. If an automatic cycle fails, retry after 5, 15, then 45 minutes; after those quick retries it falls back to the next fixed announcement slot. A successful cycle resets the failure counter.
 
 ## Running from this checkout
 

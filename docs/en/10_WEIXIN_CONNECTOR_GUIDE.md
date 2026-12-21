@@ -22,7 +22,7 @@ After binding succeeds, DeepScientist can:
 - send native WeChat images, videos, and files when the agent attaches a real local file
 - send auto-generated metric timeline images after each recorded main experiment when WeChat is the bound quest connector
 - automatically turn long outbound WeChat text (500+ characters) into a Markdown report under quest `artifacts/reports/wechat/` and send a short summary plus the document attachment; decision requests remain direct text
-- share the document-first report rule with every external connector; automatic document conversion is enabled only where the channel can deliver native files (currently Weixin; QQ only when its experimental file-upload switch is on). Text-only connectors keep the reply short and leave the full report in the quest/Web artifact.
+- share the document-first report rule with every external connector; automatic document conversion is enabled only where the channel can deliver native files (currently Weixin; QQ only when its experimental file-upload switch is on). Text-only connectors keep the reply short and leave the full report in the quest/Web artifact. WeChat report documents for a Chinese-speaking user are written in Simplified Chinese throughout (title, headings, body, tables, conclusion and next action), preserving only proper names, symbols and original titles when needed.
 
 Inbound media is materialized into the quest, not kept only in an ephemeral connector cache. The current path shape is:
 

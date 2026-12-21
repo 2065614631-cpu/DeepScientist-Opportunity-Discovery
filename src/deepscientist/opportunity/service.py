@@ -4,6 +4,7 @@ from __future__ import annotations
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 from typing import Any, Callable
 
 from .ai import CodexAnalysisClient
@@ -14,6 +15,43 @@ from .store import OpportunityStore, utc_now
 # A transient network error must not push the next attempt out by a full day.
 RETRY_DELAYS_MINUTES = (5, 15, 45)
 
+# arXiv announces new submissions Sunday through Thursday at 20:00 US Eastern
+# (no announcements Friday or Saturday).  Run shortly after each announcement
+# instead of polling at an arbitrary interval.
+ARXIV_ANNOUNCEMENT_TZ = ZoneInfo("America/New_York")
+ARXIV_ANNOUNCEMENT_WEEKDAYS = {6, 0, 1, 2, 3}  # Sunday .. Thursday (Monday == 0)
+ARXIV_ANNOUNCEMENT_DELAY_MINUTES = 10
+SCHEDULE_MODE = "arxiv_announcement_plus_10"
+
+
+def _next_arxiv_announcement_run(now: datetime) -> datetime:
+    """Return the next Sunday-Thursday arXiv announcement + 10 minutes as UTC."""
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    local_now = now.astimezone(ARXIV_ANNOUNCEMENT_TZ)
+    for offset in range(10):
+        day = local_now.date() + timedelta(days=offset)
+        if day.weekday() not in ARXIV_ANNOUNCEMENT_WEEKDAYS:
+            continue
+        candidate = datetime(
+            day.year,
+            day.month,
+            day.day,
+            20,
+            ARXIV_ANNOUNCEMENT_DELAY_MINUTES,
+            tzinfo=ARXIV_ANNOUNCEMENT_TZ,
+        )
+        if candidate > local_now:
+            return candidate.astimezone(timezone.utc).replace(microsecond=0)
+    raise RuntimeError("Could not find the next arXiv announcement slot.")
+
+
+def _next_run_after_cycle(now: datetime, consecutive_failures: int) -> str:
+    if 0 < consecutive_failures <= len(RETRY_DELAYS_MINUTES):
+        delay = float(RETRY_DELAYS_MINUTES[consecutive_failures - 1])
+        return (now + timedelta(minutes=delay)).replace(microsecond=0).isoformat()
+    return _next_arxiv_announcement_run(now).isoformat()
+
 
 class _FailingAI:
     def __init__(self, message: str) -> None:
@@ -21,13 +59,6 @@ class _FailingAI:
 
     def run_json(self, **_kwargs: Any) -> dict[str, Any]:
         raise RuntimeError(self.message)
-
-
-def _next_run_after_cycle(now: datetime, interval_minutes: float, consecutive_failures: int) -> str:
-    delay = float(interval_minutes)
-    if 0 < consecutive_failures <= len(RETRY_DELAYS_MINUTES):
-        delay = float(RETRY_DELAYS_MINUTES[consecutive_failures - 1])
-    return (now + timedelta(minutes=delay)).replace(microsecond=0).isoformat()
 
 
 def _parse_time(value: Any) -> datetime | None:
@@ -46,8 +77,8 @@ class OpportunityService:
     """Runs the opportunity pipeline and owns persistence + the auto loop.
 
     A single daemon thread owns cycle execution.  The UI can request one cycle
-    or enable the interval loop; either way the next run is persisted in
-    ``opportunity/state.json`` and survives daemon restarts.
+    or enable the fixed arXiv-announcement schedule; either way the next run is
+    persisted in ``opportunity/state.json`` and survives daemon restarts.
     """
 
     def __init__(
@@ -105,6 +136,12 @@ class OpportunityService:
             profile = self.store.load_profile()
             if state["loop"].get("enabled") != bool(profile.get("auto_loop")):
                 state["loop"]["enabled"] = bool(profile.get("auto_loop"))
+                changed = True
+            if bool(profile.get("auto_loop")) and state["loop"].get("schedule_mode") != SCHEDULE_MODE:
+                state["loop"]["next_run_at"] = _next_arxiv_announcement_run(
+                    datetime.now(timezone.utc)
+                ).isoformat()
+                state["loop"]["schedule_mode"] = SCHEDULE_MODE
                 changed = True
             if changed:
                 self.store.save_state(state)
@@ -174,11 +211,14 @@ class OpportunityService:
                             continue
                     self._execute_cycle(profile)
                     continue
-                wait_seconds = 30.0
+                # Stay blocked until the fixed schedule (or an explicit start/stop/
+                # manual-run request) wakes this thread.  When the schedule is off,
+                # wait without a polling timeout so an idle daemon does no periodic work.
+                wait_seconds: float | None = None
                 if auto_loop:
                     next_run = _parse_time(loop.get("next_run_at"))
                     if next_run is not None:
-                        wait_seconds = min(30.0, max(1.0, (next_run - now).total_seconds()))
+                        wait_seconds = max(1.0, (next_run - now).total_seconds())
                 self._wake_event.wait(timeout=wait_seconds)
                 self._wake_event.clear()
             except Exception as exc:  # noqa: BLE001 - thread must stay alive
@@ -218,7 +258,6 @@ class OpportunityService:
         finished = utc_now()
         now = datetime.now(timezone.utc)
         auto_loop = bool(profile.get("auto_loop"))
-        interval = float(profile.get("interval_minutes", 1440))
         errors = [str(item) for item in (summary.get("errors") or []) if str(item).strip()]
         with self._lock:
             state = self.store.load_state()
@@ -229,7 +268,7 @@ class OpportunityService:
                 consecutive_failures = 0
             next_run = None
             if auto_loop:
-                next_run = _next_run_after_cycle(now, interval, consecutive_failures)
+                next_run = _next_run_after_cycle(now, consecutive_failures)
             loop.update(
                 running=False,
                 current_stage="idle",
@@ -237,6 +276,7 @@ class OpportunityService:
                 last_cycle_at=finished,
                 enabled=auto_loop,
                 next_run_at=next_run,
+                schedule_mode=SCHEDULE_MODE if auto_loop else None,
                 consecutive_failures=consecutive_failures,
                 cycle_count=int(loop.get("cycle_count") or 0) + 1,
             )
@@ -279,7 +319,8 @@ class OpportunityService:
             state = self.store.load_state()
             state["loop"].update(
                 enabled=True,
-                next_run_at=utc_now(),
+                next_run_at=_next_arxiv_announcement_run(datetime.now(timezone.utc)).isoformat(),
+                schedule_mode=SCHEDULE_MODE,
                 consecutive_failures=0,
             )
             self.store.save_state(state)
@@ -310,17 +351,14 @@ class OpportunityService:
             auto_loop = bool(profile.get("auto_loop"))
             loop["enabled"] = auto_loop
             if auto_loop:
-                if not previous.get("auto_loop"):
-                    loop["next_run_at"] = utc_now()
-                elif int(previous.get("interval_minutes", 1440)) != int(profile.get("interval_minutes", 1440)):
-                    loop["next_run_at"] = (
+                if not previous.get("auto_loop") or not loop.get("next_run_at"):
+                    loop["next_run_at"] = _next_arxiv_announcement_run(
                         datetime.now(timezone.utc)
-                        + timedelta(minutes=int(profile.get("interval_minutes", 1440)))
-                    ).replace(microsecond=0).isoformat()
-                elif not loop.get("next_run_at"):
-                    loop["next_run_at"] = utc_now()
+                    ).isoformat()
+                loop["schedule_mode"] = SCHEDULE_MODE
             else:
                 loop["next_run_at"] = None
+                loop["schedule_mode"] = None
             self.store.save_state(state)
         if not self._thread_alive():
             self.start()

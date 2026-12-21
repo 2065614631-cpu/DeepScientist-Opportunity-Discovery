@@ -259,15 +259,28 @@ def test_accepted_lead_creates_quest_once(tmp_path: Path) -> None:
 
 
 
-def test_retry_schedule_uses_backoff_then_resets() -> None:
+def test_retry_schedule_uses_backoff_then_fixed_arxiv_slot() -> None:
     from datetime import datetime, timezone
 
     from deepscientist.opportunity.service import _next_run_after_cycle
 
+    # Saturday 21:00 EST: the next announcement is Sunday 20:10 EST.
     now = datetime(2026, 12, 20, 2, 0, tzinfo=timezone.utc)
-    assert _next_run_after_cycle(now, 1440, 0) == "2026-12-21T02:00:00+00:00"
-    assert _next_run_after_cycle(now, 1440, 1) == "2026-12-20T02:05:00+00:00"
-    assert _next_run_after_cycle(now, 1440, 2) == "2026-12-20T02:15:00+00:00"
-    assert _next_run_after_cycle(now, 1440, 3) == "2026-12-20T02:45:00+00:00"
-    # After three quick retries, fall back to the normal daily interval.
-    assert _next_run_after_cycle(now, 1440, 4) == "2026-12-21T02:00:00+00:00"
+    assert _next_run_after_cycle(now, 0) == "2026-12-21T01:10:00+00:00"
+    assert _next_run_after_cycle(now, 1) == "2026-12-20T02:05:00+00:00"
+    assert _next_run_after_cycle(now, 2) == "2026-12-20T02:15:00+00:00"
+    assert _next_run_after_cycle(now, 3) == "2026-12-20T02:45:00+00:00"
+    # After three quick retries, fall back to the next fixed announcement slot.
+    assert _next_run_after_cycle(now, 4) == "2026-12-21T01:10:00+00:00"
+
+    # Exactly at the Sunday 20:10 EST slot, schedule the next day instead of rerunning.
+    at_slot = datetime(2026, 12, 21, 1, 10, tzinfo=timezone.utc)
+    assert _next_run_after_cycle(at_slot, 0) == "2026-12-22T01:10:00+00:00"
+
+    # Friday ET has no announcement; skip Friday and Saturday nights.
+    friday = datetime(2026, 12, 18, 20, 0, tzinfo=timezone.utc)  # Friday 15:00 EST
+    assert _next_run_after_cycle(friday, 0) == "2026-12-21T01:10:00+00:00"
+
+    # In daylight saving time 20:10 EDT is 00:10 UTC the next day.
+    summer = datetime(2026, 7, 19, 12, 0, tzinfo=timezone.utc)  # Sunday 08:00 EDT
+    assert _next_run_after_cycle(summer, 0) == "2026-07-20T00:10:00+00:00"
