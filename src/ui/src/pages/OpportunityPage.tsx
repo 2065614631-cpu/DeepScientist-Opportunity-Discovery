@@ -14,6 +14,7 @@ import {
   Play,
   RefreshCw,
   Save,
+  Search,
   Square,
   Telescope,
   XCircle,
@@ -630,6 +631,7 @@ export function OpportunityPage() {
   const [paperPage, setPaperPage] = useState(1)
   const [paperTypeFilter, setPaperTypeFilter] = useState('all')
   const [paperTagFilter, setPaperTagFilter] = useState('all')
+  const [paperTagQuery, setPaperTagQuery] = useState('')
   const [leadPage, setLeadPage] = useState(1)
   const [recommendationPage, setRecommendationPage] = useState(1)
   const pageScrollRef = useRef<HTMLDivElement>(null)
@@ -742,7 +744,7 @@ export function OpportunityPage() {
 
   useEffect(() => {
     setPaperPage(1)
-  }, [paperTypeFilter, paperTagFilter])
+  }, [paperTypeFilter, paperTagFilter, paperTagQuery])
 
   const leadById = useMemo(() => {
     const result = new Map<string, OpportunityLead>()
@@ -762,11 +764,15 @@ export function OpportunityPage() {
     }
     return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN'))
   }, [papers])
-  const filteredPapers = useMemo(() => papers.filter((paper) => {
-    const typeMatches = paperTypeFilter === 'all' || paper.article_type === paperTypeFilter
-    const tagMatches = paperTagFilter === 'all' || (paper.tags ?? []).includes(paperTagFilter)
-    return typeMatches && tagMatches
-  }), [papers, paperTypeFilter, paperTagFilter])
+  const filteredPapers = useMemo(() => {
+    const query = paperTagQuery.trim().toLowerCase()
+    return papers.filter((paper) => {
+      const typeMatches = paperTypeFilter === 'all' || paper.article_type === paperTypeFilter
+      const tagMatches = paperTagFilter === 'all' || (paper.tags ?? []).includes(paperTagFilter)
+      const tagQueryMatches = !query || (paper.tags ?? []).some((tag) => tag.toLowerCase().includes(query))
+      return typeMatches && tagMatches && tagQueryMatches
+    })
+  }, [papers, paperTypeFilter, paperTagFilter, paperTagQuery])
   const paperPageCount = Math.max(1, Math.ceil(filteredPapers.length / MONITOR_PAGE_SIZE))
   const safePaperPage = Math.min(paperPage, paperPageCount)
   const pagedPapers = filteredPapers.slice(
@@ -1193,12 +1199,22 @@ export function OpportunityPage() {
                     <option key={tag} value={tag}>{tag}（{count}）</option>
                   ))}
                 </select>
-                {(paperTypeFilter !== 'all' || paperTagFilter !== 'all') ? (
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    aria-label="按标签关键词检索"
+                    value={paperTagQuery}
+                    onChange={(event) => setPaperTagQuery(event.target.value)}
+                    placeholder="输入标签关键词检索"
+                    className="h-8 w-[190px] pl-8 text-xs"
+                  />
+                </div>
+                {(paperTypeFilter !== 'all' || paperTagFilter !== 'all' || paperTagQuery.trim()) ? (
                   <Button
                     variant="ghost"
                     size="sm"
                     className="h-8 rounded-full px-3 text-xs"
-                    onClick={() => { setPaperTypeFilter('all'); setPaperTagFilter('all') }}
+                    onClick={() => { setPaperTypeFilter('all'); setPaperTagFilter('all'); setPaperTagQuery('') }}
                   >
                     清除筛选
                   </Button>
