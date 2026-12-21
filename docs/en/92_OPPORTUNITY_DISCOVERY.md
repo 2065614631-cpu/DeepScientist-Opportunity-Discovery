@@ -8,7 +8,7 @@ The feature is experimental. It lives beside quests rather than turning every op
 
 ## UI and API
 
-Open `/opportunity` from the landing page navigation ("机会发现" / "Discover"). The page has tabs for the profile, monitored papers, opportunity leads and final recommendations. The monitored-paper library can be filtered by article type and tag, with pagination preserved. It also shows the current cycle stage and supports:
+Open `/opportunity` from the landing page navigation ("机会发现" / "Discover"). The page has tabs for the profile, monitored papers, opportunity leads and final recommendations. The monitored-paper library supports keyword search across title, summary, authors, tags and methods (normalizing superscript/subscript forms such as UTe₂ ↔ UTe2), article-type/tag filters, date-descending order, and collapsible per-day groups. Opportunity leads and final recommendations also have keyword search plus type/assessment or status/type filters; they are ordered by latest update and grouped by day. Pagination is preserved. The page also shows the current cycle stage and supports:
 
 - saving the profile, lab capabilities, constraints, sources, thresholds and the fixed schedule switch;
 - running one cycle now;

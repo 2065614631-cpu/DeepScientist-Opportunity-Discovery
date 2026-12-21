@@ -127,6 +127,81 @@ function formatTime(value?: string | null): string {
   })
 }
 
+const SEARCH_TRANSLITERATION: Record<string, string> = {
+  '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4',
+  '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9',
+  '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4',
+  '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9',
+  'ₓ': 'x', '₋': '-', '₊': '+', '⁻': '-', '⁺': '+',
+  '−': '-', '–': '-', '—': '-', '／': '/',
+}
+
+function collectSearchText(value: unknown): string {
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  if (Array.isArray(value)) return value.map(collectSearchText).join(' ')
+  if (typeof value === 'object') {
+    return Object.values(value as Record<string, unknown>).map(collectSearchText).join(' ')
+  }
+  return ''
+}
+
+function normalizedSearchText(value: unknown): string {
+  return Array.from(collectSearchText(value).toLowerCase())
+    .map((char) => SEARCH_TRANSLITERATION[char] ?? char)
+    .join('')
+    .replace(/[\s_${}^\\]+/g, '')
+}
+
+function matchesKeywordSearch(query: string, values: unknown[]): boolean {
+  const terms = query
+    .trim()
+    .split(/\s+/)
+    .map((term) => normalizedSearchText(term))
+    .filter(Boolean)
+  if (!terms.length) return true
+  const haystack = normalizedSearchText(values)
+  return terms.every((term) => haystack.includes(term))
+}
+
+function timestampMs(value?: string | null): number {
+  if (!value) return 0
+  const parsed = Date.parse(value)
+  return Number.isNaN(parsed) ? 0 : parsed
+}
+
+type DayGroupData<T> = { key: string; label: string; items: T[] }
+
+function groupByLocalDay<T>(
+  items: T[],
+  getTimestamp: (item: T) => string | null | undefined
+): DayGroupData<T>[] {
+  const groups = new Map<string, DayGroupData<T>>()
+  for (const item of items) {
+    const raw = getTimestamp(item)
+    const date = raw ? new Date(raw) : null
+    let key = 'unknown'
+    let label = '日期未知'
+    if (date && !Number.isNaN(date.getTime())) {
+      key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+      label = date.toLocaleDateString('zh-CN', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+        weekday: 'short',
+      })
+    }
+    let group = groups.get(key)
+    if (!group) {
+      group = { key, label, items: [] }
+      groups.set(key, group)
+    }
+    group.items.push(item)
+  }
+  return [...groups.values()]
+}
+
 function formatNumber(value?: number | null, digits = 1): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—'
   return value.toFixed(digits)
@@ -285,6 +360,54 @@ function MetricBar({ label, value }: { label: string; value?: number }) {
         <div className="h-full rounded-full bg-[#b89b80]" style={{ width: `${pct}%` }} />
       </div>
     </div>
+  )
+}
+
+
+function KeywordSearchInput({
+  value,
+  onChange,
+  placeholder,
+  ariaLabel,
+  className,
+}: {
+  value: string
+  onChange: (value: string) => void
+  placeholder: string
+  ariaLabel: string
+  className?: string
+}) {
+  return (
+    <div className={cn('relative', className)}>
+      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        type="search"
+        aria-label={ariaLabel}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={placeholder}
+        className="h-8 w-full pl-8 text-xs"
+      />
+    </div>
+  )
+}
+
+function DayGroup({ label, count, children }: { label: string; count: number; children: ReactNode }) {
+  const [open, setOpen] = useState(true)
+  return (
+    <section className="space-y-3">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="flex w-full items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/60"
+      >
+        <ChevronRight className={cn('h-3.5 w-3.5 shrink-0 transition-transform', open ? 'rotate-90' : '')} />
+        <span className="font-medium text-foreground/80">{label}</span>
+        <span>· 本页 {count} 条</span>
+      </button>
+      {open ? <div className="space-y-3">{children}</div> : null}
+    </section>
   )
 }
 
@@ -631,9 +754,15 @@ export function OpportunityPage() {
   const [paperPage, setPaperPage] = useState(1)
   const [paperTypeFilter, setPaperTypeFilter] = useState('all')
   const [paperTagFilter, setPaperTagFilter] = useState('all')
-  const [paperTagQuery, setPaperTagQuery] = useState('')
+  const [paperSearchQuery, setPaperSearchQuery] = useState('')
   const [leadPage, setLeadPage] = useState(1)
+  const [leadKindFilter, setLeadKindFilter] = useState('all')
+  const [leadAssessmentFilter, setLeadAssessmentFilter] = useState('all')
+  const [leadSearchQuery, setLeadSearchQuery] = useState('')
   const [recommendationPage, setRecommendationPage] = useState(1)
+  const [recommendationStatusFilter, setRecommendationStatusFilter] = useState('all')
+  const [recommendationKindFilter, setRecommendationKindFilter] = useState('all')
+  const [recommendationSearchQuery, setRecommendationSearchQuery] = useState('')
   const pageScrollRef = useRef<HTMLDivElement>(null)
 
   const refresh = useCallback(async () => {
@@ -744,7 +873,15 @@ export function OpportunityPage() {
 
   useEffect(() => {
     setPaperPage(1)
-  }, [paperTypeFilter, paperTagFilter, paperTagQuery])
+  }, [paperTypeFilter, paperTagFilter, paperSearchQuery])
+
+  useEffect(() => {
+    setLeadPage(1)
+  }, [leadKindFilter, leadAssessmentFilter, leadSearchQuery])
+
+  useEffect(() => {
+    setRecommendationPage(1)
+  }, [recommendationStatusFilter, recommendationKindFilter, recommendationSearchQuery])
 
   const leadById = useMemo(() => {
     const result = new Map<string, OpportunityLead>()
@@ -753,6 +890,9 @@ export function OpportunityPage() {
   }, [snapshot?.leads])
 
   const papers = snapshot?.papers ?? []
+  const leads = snapshot?.leads ?? []
+  const recommendations = snapshot?.recommendations ?? []
+
   const paperTypeOptions = useMemo(() => {
     const present = new Set(papers.map((paper) => paper.article_type).filter(Boolean))
     return Object.keys(TYPE_LABELS).filter((type) => present.has(type))
@@ -765,35 +905,113 @@ export function OpportunityPage() {
     return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN'))
   }, [papers])
   const filteredPapers = useMemo(() => {
-    const query = paperTagQuery.trim().toLowerCase()
     return papers.filter((paper) => {
       const typeMatches = paperTypeFilter === 'all' || paper.article_type === paperTypeFilter
       const tagMatches = paperTagFilter === 'all' || (paper.tags ?? []).includes(paperTagFilter)
-      const tagQueryMatches = !query || (paper.tags ?? []).some((tag) => tag.toLowerCase().includes(query))
-      return typeMatches && tagMatches && tagQueryMatches
+      const keywordMatches = matchesKeywordSearch(paperSearchQuery, [
+        paper.arxiv_id,
+        paper.title,
+        paper.title_zh,
+        paper.authors,
+        paper.summary_zh,
+        paper.tags,
+        paper.materials,
+        paper.methods,
+        paper.experimental_basis,
+        paper.group_relevance,
+        paper.evidence_caveat,
+        paper.follow_up_question,
+      ])
+      return typeMatches && tagMatches && keywordMatches
     })
-  }, [papers, paperTypeFilter, paperTagFilter, paperTagQuery])
-  const paperPageCount = Math.max(1, Math.ceil(filteredPapers.length / MONITOR_PAGE_SIZE))
+  }, [papers, paperTypeFilter, paperTagFilter, paperSearchQuery])
+  const sortedPapers = useMemo(() => {
+    return [...filteredPapers].sort(
+      (a, b) =>
+        timestampMs(b.listed_at) - timestampMs(a.listed_at) ||
+        Number(b.overall_score_100 ?? 0) - Number(a.overall_score_100 ?? 0) ||
+        a.arxiv_id.localeCompare(b.arxiv_id)
+    )
+  }, [filteredPapers])
+  const paperPageCount = Math.max(1, Math.ceil(sortedPapers.length / MONITOR_PAGE_SIZE))
   const safePaperPage = Math.min(paperPage, paperPageCount)
-  const pagedPapers = filteredPapers.slice(
+  const pagedPapers = sortedPapers.slice(
     (safePaperPage - 1) * MONITOR_PAGE_SIZE,
     safePaperPage * MONITOR_PAGE_SIZE
   )
-  const leadPageCount = Math.max(1, Math.ceil((snapshot?.leads.length ?? 0) / LEAD_PAGE_SIZE))
+  const paperGroups = groupByLocalDay(pagedPapers, (paper) => paper.listed_at)
+
+  const filteredLeads = useMemo(() => {
+    return leads.filter((lead) => {
+      const kindMatches = leadKindFilter === 'all' || lead.kind === leadKindFilter
+      const assessed = Boolean(lead.assessment)
+      const assessmentMatches =
+        leadAssessmentFilter === 'all' ||
+        (leadAssessmentFilter === 'assessed' ? assessed : !assessed)
+      return kindMatches && assessmentMatches && matchesKeywordSearch(leadSearchQuery, [lead])
+    })
+  }, [leads, leadKindFilter, leadAssessmentFilter, leadSearchQuery])
+  const sortedLeads = useMemo(() => {
+    return [...filteredLeads].sort(
+      (a, b) =>
+        timestampMs(b.updated_at) - timestampMs(a.updated_at) ||
+        Number(b.provisional_score ?? 0) - Number(a.provisional_score ?? 0)
+    )
+  }, [filteredLeads])
+  const leadPageCount = Math.max(1, Math.ceil(sortedLeads.length / LEAD_PAGE_SIZE))
   const safeLeadPage = Math.min(leadPage, leadPageCount)
-  const pagedLeads = (snapshot?.leads ?? []).slice(
+  const pagedLeads = sortedLeads.slice(
     (safeLeadPage - 1) * LEAD_PAGE_SIZE,
     safeLeadPage * LEAD_PAGE_SIZE
   )
+  const leadGroups = groupByLocalDay(pagedLeads, (lead) => lead.updated_at)
+
+  const recommendationStatusOptions = useMemo(() => {
+    const seen = new Map<string, string>()
+    for (const rec of recommendations) {
+      if (rec.status && !seen.has(rec.status)) seen.set(rec.status, rec.label || rec.status)
+    }
+    return [...seen.entries()]
+  }, [recommendations])
+  const recommendationKindOptions = useMemo(() => {
+    return [...new Set(recommendations.map((rec) => rec.kind).filter(Boolean))] as string[]
+  }, [recommendations])
+  const filteredRecommendations = useMemo(() => {
+    return recommendations.filter((rec) => {
+      const statusMatches = recommendationStatusFilter === 'all' || rec.status === recommendationStatusFilter
+      const kindMatches = recommendationKindFilter === 'all' || rec.kind === recommendationKindFilter
+      return (
+        statusMatches &&
+        kindMatches &&
+        matchesKeywordSearch(recommendationSearchQuery, [rec, leadById.get(rec.lead_id)])
+      )
+    })
+  }, [
+    recommendations,
+    recommendationStatusFilter,
+    recommendationKindFilter,
+    recommendationSearchQuery,
+    leadById,
+  ])
+  const sortedRecommendations = useMemo(() => {
+    return [...filteredRecommendations].sort((a, b) => {
+      const aUpdated = timestampMs(leadById.get(a.lead_id)?.updated_at ?? a.updated_at)
+      const bUpdated = timestampMs(leadById.get(b.lead_id)?.updated_at ?? b.updated_at)
+      return bUpdated - aUpdated || Number(b.final_score ?? 0) - Number(a.final_score ?? 0)
+    })
+  }, [filteredRecommendations, leadById])
   const recommendationPageCount = Math.max(
     1,
-    Math.ceil((snapshot?.recommendations.length ?? 0) / RECOMMENDATION_PAGE_SIZE)
+    Math.ceil(sortedRecommendations.length / RECOMMENDATION_PAGE_SIZE)
   )
   const safeRecommendationPage = Math.min(recommendationPage, recommendationPageCount)
-  const pagedRecommendations = (snapshot?.recommendations ?? []).slice(
+  const pagedRecommendations = sortedRecommendations.slice(
     (safeRecommendationPage - 1) * RECOMMENDATION_PAGE_SIZE,
     safeRecommendationPage * RECOMMENDATION_PAGE_SIZE
   )
+  const recommendationGroups = groupByLocalDay(pagedRecommendations, (rec) => {
+    return leadById.get(rec.lead_id)?.updated_at ?? rec.updated_at
+  })
 
   if (!snapshot && loading) {
     return (
@@ -1171,17 +1389,24 @@ export function OpportunityPage() {
           <div className="space-y-3">
             <SectionHeading
               title={`论文监测（${snapshot.counts.papers}）`}
-              description={`窗口内发现并已进入本地库的论文。最近列表发现：${formatTime(snapshot.monitor.last_attempt_at)}；等待元数据重试：${snapshot.monitor.pending_entries} 篇。`}
+              description={`窗口内发现并已进入本地库的论文，按 arXiv 日期倒序排列。最近列表发现：${formatTime(snapshot.monitor.last_attempt_at)}；等待元数据重试：${snapshot.monitor.pending_entries} 篇。`}
               action={<Pager page={safePaperPage} pageCount={paperPageCount} total={filteredPapers.length} onPageChange={changePage(setPaperPage)} />}
             />
             {snapshot.papers.length ? (
               <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5">
                 <span className="text-xs font-medium text-foreground/80">筛选</span>
+                <KeywordSearchInput
+                  ariaLabel="按关键词搜索论文"
+                  value={paperSearchQuery}
+                  onChange={setPaperSearchQuery}
+                  placeholder="搜索标题、摘要、作者、标签…（如 UTe2）"
+                  className="w-full sm:w-[260px]"
+                />
                 <select
                   aria-label="按论文分类筛选"
                   value={paperTypeFilter}
                   onChange={(event) => setPaperTypeFilter(event.target.value)}
-                  className="h-8 max-w-[190px] rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-sky-400"
+                  className="h-8 max-w-[220px] rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-sky-400"
                 >
                   <option value="all">全部分类</option>
                   {paperTypeOptions.map((type) => (
@@ -1199,32 +1424,32 @@ export function OpportunityPage() {
                     <option key={tag} value={tag}>{tag}（{count}）</option>
                   ))}
                 </select>
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    aria-label="按标签关键词检索"
-                    value={paperTagQuery}
-                    onChange={(event) => setPaperTagQuery(event.target.value)}
-                    placeholder="输入标签关键词检索"
-                    className="h-8 w-[190px] pl-8 text-xs"
-                  />
-                </div>
-                {(paperTypeFilter !== 'all' || paperTagFilter !== 'all' || paperTagQuery.trim()) ? (
+                {(paperTypeFilter !== 'all' || paperTagFilter !== 'all' || paperSearchQuery.trim()) ? (
                   <Button
                     variant="ghost"
                     size="sm"
                     className="h-8 rounded-full px-3 text-xs"
-                    onClick={() => { setPaperTypeFilter('all'); setPaperTagFilter('all'); setPaperTagQuery('') }}
+                    onClick={() => {
+                      setPaperTypeFilter('all')
+                      setPaperTagFilter('all')
+                      setPaperSearchQuery('')
+                    }}
                   >
                     清除筛选
                   </Button>
                 ) : null}
-                <span className="ml-auto text-xs text-muted-foreground">筛选结果 {filteredPapers.length} / {snapshot.papers.length} 篇</span>
+                <span className="ml-auto text-xs text-muted-foreground">
+                  筛选结果 {filteredPapers.length} / {snapshot.papers.length} 篇 · 按 arXiv 日期倒序
+                </span>
               </div>
             ) : null}
             {snapshot.papers.length ? (
-              filteredPapers.length ? pagedPapers.map((paper) => <PaperCard key={paper.arxiv_id} paper={paper} />) : (
-                <Card><CardContent className="p-6 text-sm text-muted-foreground">没有符合当前分类和标签条件的论文。</CardContent></Card>
+              filteredPapers.length ? paperGroups.map((group) => (
+                <DayGroup key={group.key} label={group.label} count={group.items.length}>
+                  {group.items.map((paper) => <PaperCard key={paper.arxiv_id} paper={paper} />)}
+                </DayGroup>
+              )) : (
+                <Card><CardContent className="p-6 text-sm text-muted-foreground">没有符合当前关键词、分类或标签条件的论文。</CardContent></Card>
               )
             ) : (
               <Card><CardContent className="p-6 text-sm text-muted-foreground">还没有论文。点击“立即运行一轮”开始监测。</CardContent></Card>
@@ -1241,15 +1466,73 @@ export function OpportunityPage() {
           <div className="space-y-3">
             <SectionHeading
               title={`机会分析（${snapshot.counts.leads}）`}
-              description="这一层从通过实验门槛的近期论文里提炼方向和样品候选。初步评分与新颖性判断都是 provisional；只有经过深度调研的 lead 才会进入最终推荐。"
-              action={<Pager page={safeLeadPage} pageCount={leadPageCount} total={snapshot.leads.length} onPageChange={changePage(setLeadPage)} />}
+              description="这一层从通过实验门槛的近期论文里提炼方向和样品候选，按最近更新时间倒序排列。初步评分与新颖性判断都是 provisional；只有经过深度调研的 lead 才会进入最终推荐。"
+              action={<Pager page={safeLeadPage} pageCount={leadPageCount} total={filteredLeads.length} onPageChange={changePage(setLeadPage)} />}
             />
-            {snapshot.leads.length ? pagedLeads.map((lead) => <LeadCard key={lead.id} lead={lead} />) : (
+            {snapshot.leads.length ? (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5">
+                <span className="text-xs font-medium text-foreground/80">筛选</span>
+                <KeywordSearchInput
+                  ariaLabel="按关键词搜索机会线索"
+                  value={leadSearchQuery}
+                  onChange={setLeadSearchQuery}
+                  placeholder="搜索标题、摘要、材料、评估依据…"
+                  className="w-full sm:w-[260px]"
+                />
+                <select
+                  aria-label="按机会类型筛选"
+                  value={leadKindFilter}
+                  onChange={(event) => setLeadKindFilter(event.target.value)}
+                  className="h-8 max-w-[220px] rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-sky-400"
+                >
+                  <option value="all">全部类型</option>
+                  {Object.entries(KIND_LABELS).map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+                <select
+                  aria-label="按深度评估状态筛选"
+                  value={leadAssessmentFilter}
+                  onChange={(event) => setLeadAssessmentFilter(event.target.value)}
+                  className="h-8 max-w-[220px] rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-sky-400"
+                >
+                  <option value="all">全部评估状态</option>
+                  <option value="assessed">已深度评估</option>
+                  <option value="unassessed">待深度评估</option>
+                </select>
+                {(leadKindFilter !== 'all' || leadAssessmentFilter !== 'all' || leadSearchQuery.trim()) ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 rounded-full px-3 text-xs"
+                    onClick={() => {
+                      setLeadKindFilter('all')
+                      setLeadAssessmentFilter('all')
+                      setLeadSearchQuery('')
+                    }}
+                  >
+                    清除筛选
+                  </Button>
+                ) : null}
+                <span className="ml-auto text-xs text-muted-foreground">
+                  筛选结果 {filteredLeads.length} / {leads.length} 条 · 按更新时间倒序
+                </span>
+              </div>
+            ) : null}
+            {snapshot.leads.length ? (
+              filteredLeads.length ? leadGroups.map((group) => (
+                <DayGroup key={group.key} label={group.label} count={group.items.length}>
+                  {group.items.map((lead) => <LeadCard key={lead.id} lead={lead} />)}
+                </DayGroup>
+              )) : (
+                <Card><CardContent className="p-6 text-sm text-muted-foreground">没有符合当前关键词、类型或评估状态的线索。</CardContent></Card>
+              )
+            ) : (
               <Card><CardContent className="p-6 text-sm text-muted-foreground">还没有机会线索。先运行一轮监测与机会分析。</CardContent></Card>
             )}
-            {snapshot.leads.length ? (
+            {filteredLeads.length ? (
               <div className="flex justify-end pt-1">
-                <Pager page={safeLeadPage} pageCount={leadPageCount} total={snapshot.leads.length} onPageChange={changePage(setLeadPage)} />
+                <Pager page={safeLeadPage} pageCount={leadPageCount} total={filteredLeads.length} onPageChange={changePage(setLeadPage)} />
               </div>
             ) : null}
           </div>
@@ -1259,19 +1542,78 @@ export function OpportunityPage() {
           <div className="space-y-3">
             <SectionHeading
               title={`最终推荐（${snapshot.recommendations.length}）`}
-              description="综合可行性、创新性、影响与画像契合度后的初步排序。推荐不等于已经验证；请根据实验室实际能力阅读依据后决定。"
-              action={<Pager page={safeRecommendationPage} pageCount={recommendationPageCount} total={snapshot.recommendations.length} onPageChange={changePage(setRecommendationPage)} />}
+              description="综合可行性、创新性、影响与画像契合度后的初步排序，当前按最近更新时间倒序排列。推荐不等于已经验证；请根据实验室实际能力阅读依据后决定。"
+              action={<Pager page={safeRecommendationPage} pageCount={recommendationPageCount} total={filteredRecommendations.length} onPageChange={changePage(setRecommendationPage)} />}
             />
-            {snapshot.recommendations.length ? pagedRecommendations.map((recommendation) => (
-              <RecommendationCard
-                key={recommendation.lead_id}
-                recommendation={recommendation}
-                lead={leadById.get(recommendation.lead_id)}
-                busyKey={busyKey}
-                running={running}
-                onDecide={(leadId, status) => void decide(leadId, status)}
-              />
-            )) : (
+            {snapshot.recommendations.length ? (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5">
+                <span className="text-xs font-medium text-foreground/80">筛选</span>
+                <KeywordSearchInput
+                  ariaLabel="按关键词搜索最终推荐"
+                  value={recommendationSearchQuery}
+                  onChange={setRecommendationSearchQuery}
+                  placeholder="搜索标题、理由、先例、实验建议…"
+                  className="w-full sm:w-[260px]"
+                />
+                <select
+                  aria-label="按推荐结论筛选"
+                  value={recommendationStatusFilter}
+                  onChange={(event) => setRecommendationStatusFilter(event.target.value)}
+                  className="h-8 max-w-[220px] rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-sky-400"
+                >
+                  <option value="all">全部结论</option>
+                  {recommendationStatusOptions.map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+                <select
+                  aria-label="按推荐类型筛选"
+                  value={recommendationKindFilter}
+                  onChange={(event) => setRecommendationKindFilter(event.target.value)}
+                  className="h-8 max-w-[220px] rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-sky-400"
+                >
+                  <option value="all">全部类型</option>
+                  {recommendationKindOptions.map((kind) => (
+                    <option key={kind} value={kind}>{KIND_LABELS[kind] ?? kind}</option>
+                  ))}
+                </select>
+                {(recommendationStatusFilter !== 'all' || recommendationKindFilter !== 'all' || recommendationSearchQuery.trim()) ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 rounded-full px-3 text-xs"
+                    onClick={() => {
+                      setRecommendationStatusFilter('all')
+                      setRecommendationKindFilter('all')
+                      setRecommendationSearchQuery('')
+                    }}
+                  >
+                    清除筛选
+                  </Button>
+                ) : null}
+                <span className="ml-auto text-xs text-muted-foreground">
+                  筛选结果 {filteredRecommendations.length} / {recommendations.length} 条 · 按更新时间倒序
+                </span>
+              </div>
+            ) : null}
+            {snapshot.recommendations.length ? (
+              filteredRecommendations.length ? recommendationGroups.map((group) => (
+                <DayGroup key={group.key} label={group.label} count={group.items.length}>
+                  {group.items.map((recommendation) => (
+                    <RecommendationCard
+                      key={recommendation.lead_id}
+                      recommendation={recommendation}
+                      lead={leadById.get(recommendation.lead_id)}
+                      busyKey={busyKey}
+                      running={running}
+                      onDecide={(leadId, status) => void decide(leadId, status)}
+                    />
+                  ))}
+                </DayGroup>
+              )) : (
+                <Card><CardContent className="p-6 text-sm text-muted-foreground">没有符合当前关键词、结论或类型的推荐。</CardContent></Card>
+              )
+            ) : (
               <Card>
                 <CardContent className="flex flex-col items-start gap-3 p-6 text-sm text-muted-foreground">
                   <p>还没有完成深度评估的推荐。运行一轮后，候选项会自动经过文献调研与可行性评估。</p>
@@ -1281,13 +1623,14 @@ export function OpportunityPage() {
                 </CardContent>
               </Card>
             )}
-            {snapshot.recommendations.length ? (
+            {filteredRecommendations.length ? (
               <div className="flex justify-end pt-1">
-                <Pager page={safeRecommendationPage} pageCount={recommendationPageCount} total={snapshot.recommendations.length} onPageChange={changePage(setRecommendationPage)} />
+                <Pager page={safeRecommendationPage} pageCount={recommendationPageCount} total={filteredRecommendations.length} onPageChange={changePage(setRecommendationPage)} />
               </div>
             ) : null}
           </div>
         ) : null}
+
       </main>
     </div>
   )
