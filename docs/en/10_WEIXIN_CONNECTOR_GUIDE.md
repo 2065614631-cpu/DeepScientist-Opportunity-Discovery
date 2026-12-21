@@ -23,6 +23,7 @@ After binding succeeds, DeepScientist can:
 - send auto-generated metric timeline images after each recorded main experiment when WeChat is the bound quest connector
 - automatically turn long outbound WeChat text (500+ characters) into a Markdown report under quest `artifacts/reports/wechat/` and send a short summary plus the document attachment; decision requests remain direct text
 - share the document-first report rule with every external connector; automatic document conversion is enabled only where the channel can deliver native files (currently Weixin; QQ only when its experimental file-upload switch is on). Text-only connectors keep the reply short and leave the full report in the quest/Web artifact. Report documents on every surface (Web/TUI and connectors, not just WeChat) follow the user language; for a Chinese-speaking user the title, headings, body, tables, conclusion and next action are in Simplified Chinese, preserving only proper names, symbols and original titles when needed.
+- Opportunity-page questions asked over a connector (for example `今天新增的推荐有哪些`, or `/opportunity today` / `/recommendations`) are answered from the global opportunity workspace, not from the bound Quest. The reply lists today’s newly assessed recommendations and the current top score, and does not start or interrupt a Quest.
 
 Inbound media is materialized into the quest, not kept only in an ephemeral connector cache. The current path shape is:
 

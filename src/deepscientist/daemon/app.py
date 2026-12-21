@@ -5536,6 +5536,19 @@ class DaemonApp:
             if parsed_lingzhu_command is not None:
                 command_name, args = parsed_lingzhu_command
 
+        if command_name in {"opportunity", "opportunities", "recommendations", "recs"}:
+            return self._connector_opportunity_reply(
+                channel,
+                conversation_id=conversation_id,
+                only_today=self._opportunity_reply_wants_today(text),
+            )
+        if not command_name and self._looks_like_opportunity_query(text):
+            return self._connector_opportunity_reply(
+                channel,
+                conversation_id=conversation_id,
+                only_today=self._opportunity_reply_wants_today(text),
+            )
+
         if command_name:
             if command_name == "help":
                 return channel.send(
@@ -6537,6 +6550,132 @@ class DaemonApp:
             return None
         return result
 
+    @staticmethod
+    def _looks_like_opportunity_query(text: str) -> bool:
+        """Detect direct questions about the global opportunity page.
+
+        This is intentionally narrower than the quest wording so ordinary
+        experiment discussion is still sent to the bound quest.
+        """
+        value = str(text or "").strip().lower()
+        if not value:
+            return False
+        if any(token in value for token in ("quest", "任务", "课题")):
+            return False
+        if any(
+            token in value
+            for token in ("机会分析", "机会发现", "opportunity", "recommendation")
+        ):
+            return True
+        if "推荐" not in value and "线索" not in value and "机会" not in value:
+            return False
+        return bool(
+            re.search(r"(今天|今日|最新|新增|新推荐|当前|目前).{0,8}(推荐|线索|机会)", value)
+            or re.search(r"(推荐|线索|机会).{0,8}(有哪些|有什么|是什么|列表|多少|情况|吗)", value)
+            or re.search(r"(有哪些|有什么|列出|看看|查看|显示).{0,8}(推荐|线索|机会)", value)
+        )
+
+    @staticmethod
+    def _opportunity_reply_wants_today(text: str) -> bool:
+        return bool(
+            re.search(
+                r"(今天|今日|新增|新推荐|today|new)",
+                str(text or ""),
+                flags=re.IGNORECASE,
+            )
+        )
+
+    def _connector_opportunity_reply(
+        self,
+        channel: Any,
+        *,
+        conversation_id: str,
+        only_today: bool,
+    ) -> dict:
+        """Answer opportunity-page questions from the global opportunity snapshot.
+
+        This bypasses the bound Quest on purpose: recommendations belong to the
+        opportunity workspace, not to whichever quest happens to be active.
+        """
+        snapshot = self.opportunity_service.snapshot()
+        recommendations = [
+            item for item in (snapshot.get("recommendations") or []) if isinstance(item, dict)
+        ]
+        leads = {
+            str(item.get("id") or ""): item
+            for item in (snapshot.get("leads") or [])
+            if isinstance(item, dict) and str(item.get("id") or "")
+        }
+        today = datetime.now().astimezone().date()
+
+        def assessed_today(rec: dict) -> bool:
+            lead = leads.get(str(rec.get("lead_id") or "")) or {}
+            assessment = lead.get("assessment") if isinstance(lead.get("assessment"), dict) else {}
+            raw = str(assessment.get("assessed_at") or "").strip()
+            if not raw:
+                return False
+            try:
+                parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=UTC)
+                return parsed.astimezone().date() == today
+            except (TypeError, ValueError):
+                return False
+
+        new_recommendations = [item for item in recommendations if assessed_today(item)]
+        if only_today:
+            if new_recommendations:
+                chosen = new_recommendations
+                lines = [f"机会分析｜{today.month}月{today.day}日新增推荐 {len(chosen)} 条："]
+            else:
+                chosen = recommendations[:3]
+                lines = [f"机会分析｜{today.month}月{today.day}日暂无新增推荐。"]
+                if chosen:
+                    lines.append(f"当前前 {len(chosen)} 条：")
+        else:
+            chosen = recommendations[:3]
+            lines = [f"机会分析当前共 {len(recommendations)} 条推荐，前 {len(chosen)} 条："]
+
+        if not recommendations:
+            lines.append("目前还没有已评估的推荐。")
+        for index, rec in enumerate(chosen, start=1):
+            title = str(rec.get("title") or "未命名推荐").strip()
+            try:
+                score = f"{float(rec.get('final_score')):.2f}"
+            except (TypeError, ValueError):
+                score = "—"
+            label = str(rec.get("label") or rec.get("status") or "").strip()
+            suffix = f"{score}，{label}" if label else score
+            decision = str(rec.get("decision") or "").strip()
+            if decision:
+                decision_label = {
+                    "accepted": "已接受",
+                    "watch": "继续观察",
+                    "rejected": "已拒绝",
+                }.get(decision, decision)
+                suffix += f"（{decision_label}）"
+            lines.append(f"{index}. {title} — {suffix}")
+
+        if only_today and new_recommendations and recommendations:
+            top = recommendations[0]
+            new_ids = {str(item.get("lead_id") or "") for item in new_recommendations}
+            if str(top.get("lead_id") or "") not in new_ids:
+                try:
+                    top_score = f"{float(top.get('final_score')):.2f}"
+                except (TypeError, ValueError):
+                    top_score = "—"
+                lines.append(f"当前最高分：{top.get('title')} — {top_score}。")
+        if recommendations:
+            lines.append("来自机会分析页的当前数据（不是某个 Quest 的进度）；完整列表见网页。")
+
+        return channel.send(
+            {
+                "conversation_id": conversation_id,
+                "kind": "opportunity",
+                "message": "\n".join(lines),
+            }
+        )
+
     def _connector_home_help(self, connector_name: str, *, message: dict) -> str:
         if str(connector_name or "").strip().lower() == "lingzhu":
             return self._with_qq_main_chat_notice(message, self._lingzhu_unbound_help_text())
@@ -6548,6 +6687,7 @@ class DaemonApp:
                 "在创建或绑定 quest 之前，仅支持以下关键字：\n"
                 "- `/help`：查看帮助\n"
                 f"- `/projects` 或 `/list`：查看最近的 quest（当前最新：`{latest}`）\n"
+                "- `/opportunity` 或 `/recommendations`：查看机会分析页的当前推荐摘要（加 `今天` 可只看今日新增）\n"
                 "- `/use <quest_id>`：绑定指定 quest\n"
                 "- `/use latest`：直接绑定当前最新 quest\n"
                 "- `/new <goal>`：新建一个 quest 并自动绑定当前会话\n"
@@ -6561,6 +6701,7 @@ class DaemonApp:
                 "Before a quest is created or selected, only these commands are available:\n"
                 "- `/help`: show help\n"
                 f"- `/projects` or `/list`: list recent quests (latest: `{latest}`)\n"
+                "- `/opportunity` or `/recommendations`: show the current opportunity-page recommendation summary (append `today` for today’s additions)\n"
                 "- `/use <quest_id>`: bind a specific quest\n"
                 "- `/use latest`: bind the latest quest\n"
                 "- `/new <goal>`: create a new quest and bind this conversation\n"
