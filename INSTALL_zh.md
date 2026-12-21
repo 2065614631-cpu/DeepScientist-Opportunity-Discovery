@@ -59,31 +59,23 @@ npm -v
 
 ## 3. 获取本仓库
 
-本仓库是 **私有仓库**（需要 GitHub 账号 `2065614631-cpu` 的访问权限）。推荐安装 GitHub CLI 后登录：
-
-```bash
-gh auth login
-```
-
-交互中依次选择：`GitHub.com` → `HTTPS` → `Y`（用浏览器登录）→ 按提示在浏览器里授权。
-
-然后克隆：
+本仓库已公开，直接克隆即可，不需要登录 GitHub：
 
 ```bash
 mkdir -p ~/src
 cd ~/src
-gh repo clone 2065614631-cpu/DeepScientist-Opportunity-Discovery
-cd DeepScientist-Opportunity-Discovery
-```
-
-如果不用 `gh`，也可以：
-
-```bash
 git clone https://github.com/2065614631-cpu/DeepScientist-Opportunity-Discovery.git
 cd DeepScientist-Opportunity-Discovery
 ```
 
-私有仓库用 HTTPS 克隆时，Git 需要你的 GitHub 登录/PAT，不能填写 GitHub 账号密码；用 GitHub CLI、SSH 或 Git Credential Manager 完成认证即可。
+也可以在 GitHub 仓库页面点击绿色 **Code → Download ZIP** 下载源码，然后在 WSL 中解压并进入目录。
+
+如果你习惯使用 GitHub CLI，也可以（需先安装 `gh` 并完成登录）：
+
+```bash
+gh repo clone 2065614631-cpu/DeepScientist-Opportunity-Discovery
+cd DeepScientist-Opportunity-Discovery
+```
 
 ## 4. 安装 DeepScientist
 
@@ -207,7 +199,7 @@ ds uninstall
 ## 常见问题
 
 **`git clone` 返回 Repository not found？**  
-这是私有仓库：确认你登录的是拥有访问权限的 GitHub 账号，或者先在 Windows 浏览器中登录 `2065614631-cpu` 并接受/使用对应凭据。
+仓库是公开的，克隆不需要 GitHub 登录。请确认仓库地址拼写正确，并检查当前网络能否访问 GitHub。
 
 **`install.sh` 报 `Missing required command: node` 或 npm 版本不够？**  
 回到第 2 步，确认 `node -v` >= v18.18、`npm -v` >= 9，再重新执行 `bash install.sh`。
