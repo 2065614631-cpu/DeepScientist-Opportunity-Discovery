@@ -3,6 +3,10 @@
   DeepScientist
 </h1>
 
+> [!IMPORTANT]
+> **This repository is an opportunity-discovery enhanced fork of DeepScientist.** It adds arXiv monitoring, opportunity analysis, deep scouting, final recommendations, full-text search/filtering and day grouping.
+> **Full installation and first-run instructions (in Chinese): [INSTALL_zh.md](INSTALL_zh.md)**. Feature notes: [docs/zh/92_OPPORTUNITY_DISCOVERY.md](docs/zh/92_OPPORTUNITY_DISCOVERY.md).
+
 
 <p align="center">
   <a href="https://github.com/ResearAI/DeepScientist">GitHub</a> |

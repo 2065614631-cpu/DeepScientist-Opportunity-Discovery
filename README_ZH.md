@@ -3,6 +3,10 @@
   DeepScientist
 </h1>
 
+> [!IMPORTANT]
+> **本仓库是 DeepScientist 的「机会发现增强版」分支。** 在 `v1.6.0` 之上新增了 arXiv 固定定时监测、机会分析、深度调研与最终推荐，以及论文/机会/推荐的全文检索、筛选、按日折叠。
+> **完整中文安装与首次使用说明见 [INSTALL_zh.md](INSTALL_zh.md)**；功能说明见 [docs/zh/92_OPPORTUNITY_DISCOVERY.md](docs/zh/92_OPPORTUNITY_DISCOVERY.md)。
+
 <p align="center">
   <a href="https://github.com/ResearAI/DeepScientist">GitHub</a> |
   <a href="README.md">English README</a> |
