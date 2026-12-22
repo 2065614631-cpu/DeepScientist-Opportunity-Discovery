@@ -135,6 +135,20 @@ ds doctor --runner codex
 
 如果已经能通过 `codex` 独立工作，可以跳过这里的登录。Claude Code / Kimi / OpenCode 的配置见仓库 `docs/zh/24_CLAUDE_CODE_PROVIDER_SETUP.md`、`docs/zh/27_KIMI_CODE_PROVIDER_SETUP.md`、`docs/zh/25_OPENCODE_PROVIDER_SETUP.md`；第一次建议先用 Codex。
 
+### 可选：改用 OpenAI 兼容 API（例如学术助手接入的 API）
+
+机会发现的 AI 分析默认使用 Codex CLI。如果已有 OpenAI 兼容的 Chat Completions API，可以在启动 `ds` 前设置环境变量：
+
+```bash
+export DEEPSCIENTIST_OPPORTUNITY_API_BASE_URL="https://your-gateway.example/v1"
+export DEEPSCIENTIST_OPPORTUNITY_API_MODEL="your-model-id"
+export DEEPSCIENTIST_OPPORTUNITY_API_KEY="your-local-key"
+ds --port 20999
+```
+
+也可以只设置 `DEEPSCIENTIST_OPPORTUNITY_API_KEY_ENV="你的环境变量名"` 来复用已有密钥环境变量。设置后，机会发现的初筛、评分、机会生成和 deep-scout 会改走该 API；未设置时仍用 Codex。该 API 后端没有 web 搜索工具，deep-scout 只依据自动 arXiv 查新候选和给定摘要评估，不声称做过外部网页检索。详见[机会发现流水线说明](docs/zh/92_OPPORTUNITY_DISCOVERY.md)。
+
+
 ## 6. 启动并打开机会发现工作台
 
 启动：

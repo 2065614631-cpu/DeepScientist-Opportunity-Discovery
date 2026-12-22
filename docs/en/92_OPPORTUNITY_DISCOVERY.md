@@ -4,7 +4,7 @@ This branch adds one integrated research opportunity workflow to the existing De
 
 `profile -> arXiv monitor -> opportunity analysis (direction/sample) -> deep literature & feasibility assessment -> final recommendation -> user decision -> next cycle`
 
-The feature is experimental. It lives beside quests rather than turning every opportunity into a full DeepScientist quest automatically. Data is kept in `$DEEPSCIENTIST_HOME/opportunity/` and no model keys are stored by the feature: analysis uses the local Codex CLI login already owned by DeepScientist.
+The feature is experimental. It lives beside quests rather than turning every opportunity into a full DeepScientist quest automatically. Data is kept in `$DEEPSCIENTIST_HOME/opportunity/`; by default analysis uses the local Codex CLI login. An optional OpenAI-compatible Chat API backend can be enabled through local environment variables (see "Optional OpenAI-compatible analysis API" below); the feature never writes API keys into opportunity data.
 
 ## UI and API
 
@@ -32,7 +32,7 @@ The API is deliberately small:
 - `src/deepscientist/opportunity/store.py` — atomic JSON files under `opportunity/`.
 - `src/deepscientist/opportunity/arxiv.py` — polite recent-page enumeration and abstract-page metadata fetching.
 - `src/deepscientist/opportunity/scoring.py` — confidence-calibrated paper score and recommendation score.
-- `src/deepscientist/opportunity/ai.py` — read-only Codex structured-output adapter.
+- `src/deepscientist/opportunity/ai.py` — read-only Codex CLI / OpenAI-compatible Chat API structured-output adapters.
 - `src/deepscientist/opportunity/prompts.py` — schemas and prompts for screening, scoring, opportunities and deep assessment.
 - `src/deepscientist/opportunity/pipeline.py` — monitor, opportunity, deep-scout and recommendation stages.
 - `src/deepscientist/opportunity/service.py` — daemon-owned persistent loop, scheduling, snapshots and decisions.
@@ -43,7 +43,7 @@ The API is deliberately small:
 
 ## Monitor and scoring contract
 
-Monitoring enumerates only configured `/list/<category>/recent` pages. It verifies listing totals and page counts; an incomplete listing raises instead of silently advancing the cursor. Canonical arXiv abstract pages are then fetched only for entries discovered on those listings. New or changed versions go through two Codex stages:
+Monitoring enumerates only configured `/list/<category>/recent` pages. It verifies listing totals and page counts; an incomplete listing raises instead of silently advancing the cursor. Canonical arXiv abstract pages are then fetched only for entries discovered on those listings. New or changed versions go through two structured-output stages (Codex CLI by default, or the optional API backend):
 
 1. screening into `experimental`, `theoretical`, `computational`, `review` or `uncertain`;
 2. structured scoring for experimental candidates (or all candidates when `experimental_only` is off).
@@ -54,13 +54,29 @@ The default profile uses the three condensed-matter recent pages from the academ
 
 Opportunity analysis receives the recent eligible paper pool, profile/lab context and previous decisions. It produces concrete `direction` or `sample` leads with supporting arXiv IDs, provisional scores, risks and suggested measurements.
 
-Deep scouting uses Codex web search to assess literature overlap, novelty, feasibility, sample requirements, risks and a proposed real experiment. Source URLs are stored with the assessment. The final 1–5 score is transparent: feasibility 30%, novelty 25%, impact 25%, fit 20%. Leads are filtered to `recommended`, `watch` or `not_recommended`, always marked as preliminary until reviewed by a human. User decisions are persisted and shown in later cycles.
+With the Codex backend, deep scouting can use Codex web search to assess literature overlap, novelty, feasibility, sample requirements, risks and a proposed real experiment. With the Chat API backend, which has no web-search tool, the prompt instead restricts the assessment to the injected deterministic arXiv candidates and supplied abstracts, and does not claim external web coverage. Source URLs are stored with the assessment. The final 1–5 score is transparent: feasibility 30%, novelty 25%, impact 25%, fit 20%. Leads are filtered to `recommended`, `watch` or `not_recommended`, always marked as preliminary until reviewed by a human. User decisions are persisted and shown in later cycles.
 
 Before the deep-scout model call, the pipeline asks the model for several broad arXiv API queries, executes them deterministically, deduplicates the hits, and injects them into the prompt as mandatory prior-work candidates. The response must list `closest_prior_work` and explain coverage/limits in `novelty_audit`; a close hit caps novelty unless a real difference is stated. This guardrail was added after an external review found arXiv:2601.01643, a relevant pressure O K-edge RIXS study the first LSCO audit had missed. Coverage is still limited to arXiv API recall and generated queries, so “no hit” is not a novelty or priority claim.
 
 ### Accepted leads become research quests
 
 `Accept and create research task` is the one decision with a side effect: it creates a normal DeepScientist quest (autonomous workspace, user-gated decisions, 24-hour budget) whose brief contains the lead, supporting papers, deep assessment, sources, profile and cautions, then starts it through the normal quest chat path. The link to `/projects/{quest_id}` appears on the recommendation card. Creating the quest is idempotent: accepting the same lead again returns the existing task instead of making a duplicate. `Watch` and `Reject` only save the decision. If quest creation fails, the accepted decision and the error are kept so the user can retry. Changing the decision later does not stop an already-created quest.
+
+## Optional OpenAI-compatible analysis API
+
+The default backend is the local Codex CLI. To use an existing OpenAI-compatible Chat Completions API instead, set these environment variables and restart the daemon:
+
+| Variable | Meaning |
+| --- | --- |
+| `DEEPSCIENTIST_OPPORTUNITY_API_BASE_URL` | Required to enable the API backend; e.g. `https://your-gateway.example/v1`. |
+| `DEEPSCIENTIST_OPPORTUNITY_API_MODEL` | Required model id; a profile `analysis_model` overrides it for a call. |
+| `DEEPSCIENTIST_OPPORTUNITY_API_KEY` | Bearer key (or use the next variable). |
+| `DEEPSCIENTIST_OPPORTUNITY_API_KEY_ENV` | Optional name of an existing environment variable that holds the key. |
+| `DEEPSCIENTIST_OPPORTUNITY_API_MAX_TOKENS` | Optional, default 32768. |
+
+All opportunity calls (screening, scoring, opportunity generation, arXiv query generation and deep-scout) go to `{base_url}/chat/completions` with strict `json_schema` response formatting and the original schemas. Without the base URL the Codex CLI remains the backend.
+
+**Boundary:** the Chat API backend has no web-search tool. The deep-scout prompt removes the web-search instruction and limits evidence to the injected arXiv API candidates, trigger-paper abstracts and supplied material; sources must not be invented. Use a web-search-capable Codex backend when an actual web search is required. Keep API keys in local environment or a chmod-600 local env file; never commit them.
 
 ## Fixed arXiv announcement schedule
 

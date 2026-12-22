@@ -391,6 +391,7 @@ def deep_scout_prompt(
     lead: dict[str, Any],
     papers: list[dict[str, Any]],
     literature_search: dict[str, Any] | None = None,
+    web_search_available: bool = True,
 ) -> str:
     compact = []
     for paper in papers:
@@ -411,15 +412,27 @@ def deep_scout_prompt(
         for key, value in lead.items()
         if key not in {"assessment", "decision"}
     }
+    if web_search_available:
+        search_note = "你可以使用 web 搜索。"
+        citation_note = "必须只引用真实存在且你能核对的来源；sources 中提供标题和 URL。"
+    else:
+        search_note = (
+            "当前没有 web 搜索工具，只能依据下面提供的自动查新候选、触发论文摘要和给定材料评估；"
+            "不要声称进行过外部网页检索。"
+        )
+        citation_note = (
+            "只引用给定材料中真实存在的来源，sources 只列出给定材料中出现的来源；"
+            "没有可核对来源时不要编造 URL。"
+        )
     return (
-        "你是 DeepScientist 的深度文献调研与可行性评估层。你可以使用 web 搜索。请对下面的方向/样品机会做"
+        "你是 DeepScientist 的深度文献调研与可行性评估层。{search_note}请对下面的方向/样品机会做"
         "深入的、可证伪的评估，而不是复述摘要：\n"
         "- 文献调研：近期是否已有相同或非常接近的工作？主要证据和竞争团队是什么？\n"
         "- 创新性：相对现有工作具体新在哪里？如果无法确认，明确写不确定性，不要编造引用或优先权。\n"
         "- 实验可行性：样品能否获得或制备（单晶/薄膜/异质结/器件）、需要什么设备与测量、"
         "本实验室能力是否匹配、大致成本/时间/风险。\n"
         "- 最终给出推荐的真实实验方向/样品、成功判据和 kill criteria。\n"
-        "必须只引用真实存在且你能核对的来源；sources 中提供标题和 URL。不要执行实验或下载大量数据。\n"
+        "{citation_note}不要执行实验或下载大量数据。\n"
         "评分 1–5（越高越好）：feasibility_score、novelty_score、impact_score、fit_score。"
         "verdict 只能是 worth_real_experiment、watch 或 reject。\n"
         "【自动查新候选先例】下面是从 arXiv API 命中并截取的结果，不代表穷尽。你必须逐条考虑它们；"
@@ -438,4 +451,6 @@ def deep_scout_prompt(
         lead=json.dumps(lead_view, ensure_ascii=False),
         literature=_literature_hits_block(literature_search),
         papers=json.dumps(compact, ensure_ascii=False),
+        search_note=search_note,
+        citation_note=citation_note,
     )

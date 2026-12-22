@@ -7,7 +7,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 from typing import Any, Callable
 
-from .ai import CodexAnalysisClient
+from .ai import build_analysis_client
 from .pipeline import OpportunityPipeline
 from .profile import normalize_profile
 from .store import OpportunityStore, utc_now
@@ -103,7 +103,7 @@ class OpportunityService:
             self.ai = ai
         else:
             try:
-                self.ai = CodexAnalysisClient(self.home)
+                self.ai = build_analysis_client(self.home)
             except Exception as exc:  # noqa: BLE001 - errors must not prevent the UI from loading
                 self._ai_error = str(exc)
                 self.ai = _FailingAI(self._ai_error)

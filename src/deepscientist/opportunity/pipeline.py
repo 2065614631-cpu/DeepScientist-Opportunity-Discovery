@@ -706,9 +706,15 @@ class OpportunityPipeline:
             self.store.save_leads(leads)
             try:
                 result = self.ai.run_json(
-                    prompt=deep_scout_prompt(profile, lead, supporting, literature_search=literature_search),
+                    prompt=deep_scout_prompt(
+                        profile,
+                        lead,
+                        supporting,
+                        literature_search=literature_search,
+                        web_search_available=bool(getattr(self.ai, "supports_web_search", True)),
+                    ),
                     schema=deep_scout_schema(),
-                    search=True,
+                    search=bool(getattr(self.ai, "supports_web_search", True)),
                     model=str(profile.get("analysis_model") or ""),
                     reasoning_effort="high",
                     timeout_seconds=900,
