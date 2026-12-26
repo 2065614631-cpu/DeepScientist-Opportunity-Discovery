@@ -1230,7 +1230,7 @@ export function OpportunityPage() {
                   <CardTitle className="text-[16px] text-foreground">定时说明</CardTitle>
                   <CardDescription className="text-xs leading-5">
                     每一轮从配置的 arXiv recent 页面发现新论文，先经过实验门槛与相关性评分，再产生方向或样品机会；
-                    排名靠前的机会会用 Codex 的 web 搜索做文献调研、创新性与可行性评估，最后形成一份初步推荐。
+                    排名靠前的机会会做初步文献调研、创新性与可行性评估，最后形成一份初步推荐；具体查新工具取决于当前分析后端。
                     定时运行固定在 arXiv 公告后 10 分钟：美东周日–周四 20:10（北京时间次日 09:10，夏令时 08:10）。画像与实验室约束可在“研究画像”中修改，状态会落盘并在 daemon 重启后恢复。
                   </CardDescription>
                 </CardHeader>
